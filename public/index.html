@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Munna AI — Your Voice Assistant</title>
-  <meta name="description" content="Munna AI — Your Voice Assistant. Bolo, main sun raha hoon..." />
+  <meta name="description" content="Munna AI — Your Voice Assistant. Download Munna-AI.apk on your Android phone." />
   <meta name="theme-color" content="#01081B" />
   <link rel="icon" type="image/png" href="/assets/munna_icon.png" />
   <style>
@@ -48,6 +48,251 @@
 
     .screen.active {
       display: flex;
+    }
+
+    /* ======================================================
+       ANDROID-STYLE TOP APK DOWNLOAD NOTIFICATION POPUP
+       ====================================================== */
+    .apk-notif-overlay {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translate(-50%, -160%);
+      width: calc(100% - 24px);
+      max-width: 416px;
+      z-index: 9999;
+      background: linear-gradient(145deg, rgba(8, 26, 68, 0.98), rgba(3, 12, 36, 0.98));
+      border: 1.5px solid rgba(0, 229, 255, 0.72);
+      border-radius: 22px;
+      padding: 14px 16px;
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.72),
+        0 0 26px rgba(0, 229, 255, 0.28);
+      backdrop-filter: blur(14px);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .apk-notif-overlay.show {
+      transform: translate(-50%, 0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .apk-notif-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.72);
+    }
+
+    .apk-notif-source {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: #00E5FF;
+    }
+
+    .apk-live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #00E676;
+      box-shadow: 0 0 8px #00E676;
+      animation: notifPulse 1.4s infinite ease-in-out;
+    }
+
+    @keyframes notifPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.65; }
+    }
+
+    .apk-notif-close {
+      background: rgba(255, 255, 255, 0.1);
+      border: none;
+      color: #FFFFFF;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .apk-notif-body {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .apk-notif-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      border: 1.5px solid rgba(0, 229, 255, 0.6);
+      object-fit: cover;
+      flex-shrink: 0;
+      background: #041338;
+    }
+
+    .apk-notif-text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .apk-notif-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #FFFFFF;
+      line-height: 1.25;
+      margin-bottom: 3px;
+    }
+
+    .apk-notif-desc {
+      font-size: 12px;
+      color: rgba(226, 238, 255, 0.84);
+      line-height: 1.35;
+    }
+
+    .apk-notif-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .apk-btn-primary {
+      flex: 1;
+      background: linear-gradient(90deg, #00E5FF, #0088FF);
+      color: #01081B;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-weight: 800;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 229, 255, 0.35);
+    }
+
+    .apk-btn-primary:active {
+      transform: scale(0.97);
+    }
+
+    .apk-btn-later {
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Install Guide Modal after tapping Download APK */
+    .install-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(1, 8, 27, 0.82);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 10000;
+    }
+
+    .install-modal-backdrop.open {
+      display: flex;
+    }
+
+    .install-modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: #061436;
+      border: 1.5px solid #00E5FF;
+      border-radius: 24px;
+      padding: 22px 20px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
+      text-align: center;
+    }
+
+    .install-modal-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: #00E5FF;
+      margin-bottom: 8px;
+    }
+
+    .install-modal-sub {
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.88);
+      line-height: 1.45;
+      margin-bottom: 14px;
+    }
+
+    .install-steps {
+      text-align: left;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: #E8F2FF;
+      margin-bottom: 16px;
+    }
+
+    .install-steps li {
+      margin-left: 16px;
+      margin-bottom: 4px;
+    }
+
+    .install-modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .fallback-link {
+      color: #7DD3FC;
+      font-size: 12px;
+      text-decoration: underline;
+    }
+
+    /* Re-open APK chip when notification is dismissed */
+    .apk-mini-pill {
+      display: none;
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 900;
+      background: rgba(7, 24, 64, 0.92);
+      border: 1px solid #00E5FF;
+      color: #00E5FF;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 229, 255, 0.25);
+      align-items: center;
+      gap: 5px;
+    }
+
+    .apk-mini-pill.visible {
+      display: inline-flex;
     }
 
     /* SCREEN 1: LOGIN SCREEN */
@@ -131,13 +376,17 @@
     .apk-small-link {
       text-align: center;
       margin-top: 14px;
-      font-size: 12px;
+      font-size: 12.5px;
     }
 
-    .apk-small-link a {
+    .apk-small-link button {
+      background: none;
+      border: none;
       color: #00E5FF;
-      text-decoration: none;
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: underline;
     }
 
     /* SCREEN 2: VOICE ASSISTANT SCREEN */
@@ -323,11 +572,87 @@
   </style>
 </head>
 <body>
+  <!-- AUTOMATIC APK DOWNLOAD NOTIFICATION BANNER (SLIDES IN ON WEBSITE VISIT) -->
+  <div id="apkNotifBanner" class="apk-notif-overlay" role="alert" aria-live="polite">
+    <div class="apk-notif-header">
+      <div class="apk-notif-source">
+        <span class="apk-live-dot"></span>
+        <span>MUNNA AI ANDROID APP • अभी उपलब्ध है</span>
+      </div>
+      <button class="apk-notif-close" onclick="dismissApkNotification()" aria-label="Close notification">✕</button>
+    </div>
+
+    <div class="apk-notif-body">
+      <img
+        class="apk-notif-icon"
+        src="/assets/munna_icon.png"
+        onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/public/assets/munna_icon.png';}"
+        alt="Munna AI App Icon"
+      />
+      <div class="apk-notif-text">
+        <div class="apk-notif-title">Munna AI App डाउनलोड करें (APK)</div>
+        <div class="apk-notif-desc">अपने मोबाइल में असली Voice Assistant इंस्टॉल करें — बोलकर ऐप खोलें, कॉल करें और PDF पढ़वाएँ।</div>
+      </div>
+    </div>
+
+    <div class="apk-notif-actions">
+      <button class="apk-btn-primary" onclick="startApkDownload()">
+        <span>📲</span>
+        <span>Download APK (Free)</span>
+      </button>
+      <button class="apk-btn-later" onclick="dismissApkNotification()">बाद में</button>
+    </div>
+  </div>
+
+  <!-- MINI RE-OPEN APK CHIP IF USER DISMISSED THE NOTIFICATION -->
+  <button id="apkMiniPill" class="apk-mini-pill" onclick="showApkNotification()" aria-label="Download Munna AI APK">
+    <span>📲</span>
+    <span>APK</span>
+  </button>
+
+  <!-- INSTALL GUIDE MODAL AFTER DOWNLOAD STARTS -->
+  <div id="installGuideModal" class="install-modal-backdrop" onclick="if(event.target===this) closeInstallGuide()">
+    <div class="install-modal-card">
+      <div class="install-modal-title">📲 Munna-AI.apk डाउनलोड शुरू हो गया!</div>
+      <div class="install-modal-sub">
+        अगर डाउनलोड अपने आप शुरू नहीं हुआ तो नीचे <strong>"दोबारा डाउनलोड करें"</strong> पर टैप करें।
+      </div>
+      <ol class="install-steps">
+        <li>फ़ोन के ऊपर <strong>Downloads</strong> नोटिफिकेशन में <strong>Munna-AI.apk</strong> पर टैप करें।</li>
+        <li><strong>"Install unknown apps / Allow from this source"</strong> को ON करें।</li>
+        <li><strong>Install</strong> दबाएँ और अपने फ़ोन में <strong>Munna AI</strong> शुरू करें!</li>
+      </ol>
+      <div class="install-modal-actions">
+        <a
+          id="directApkAnchor"
+          class="apk-btn-primary"
+          href="https://github.com/aipartnerZone/Unique/releases/latest/download/Munna-AI.apk"
+          download="Munna-AI.apk"
+        >
+          ⬇️ Munna-AI.apk दोबारा डाउनलोड करें
+        </a>
+        <a
+          class="fallback-link"
+          href="https://github.com/aipartnerZone/Unique/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub Releases पेज से डाउनलोड करें ↗
+        </a>
+        <button class="apk-btn-later" onclick="closeInstallGuide()">बंद करें</button>
+      </div>
+    </div>
+  </div>
+
   <div class="phone-shell">
     <!-- SCREEN 1: LOGIN SCREEN -->
     <div id="loginScreen" class="screen active">
       <div class="hero-box">
-        <img src="/assets/munna_login_hero.png" alt="Munna AI" />
+        <img
+          src="/assets/munna_login_hero.png"
+          onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/public/assets/munna_login_hero.png';}"
+          alt="Munna AI"
+        />
       </div>
 
       <div>
@@ -355,7 +680,7 @@
         </button>
 
         <div class="apk-small-link">
-          <a href="https://github.com/aipartnerZone/Unique/releases/latest/download/Munna-AI.apk">📲 Download Munna-AI.apk for Android</a>
+          <button type="button" onclick="startApkDownload()">📲 Download Munna-AI.apk for Mobile</button>
         </div>
       </div>
     </div>
@@ -381,7 +706,11 @@
           <div class="speech-tail"></div>
         </div>
 
-        <img src="/assets/munna_voice_hero.png" alt="Munna Listening" />
+        <img
+          src="/assets/munna_voice_hero.png"
+          onerror="if(!this.dataset.fb){this.dataset.fb=1;this.src='/public/assets/munna_voice_hero.png';}"
+          alt="Munna Listening"
+        />
       </div>
 
       <div id="voiceBottomContainer" class="voice-bottom">
@@ -419,6 +748,8 @@
   </div>
 
   <script>
+    const APK_DOWNLOAD_URL = 'https://github.com/aipartnerZone/Unique/releases/latest/download/Munna-AI.apk';
+
     const PAYMENT_BLOCK_KEYWORDS = [
       'google pay', 'gpay', 'phonepe', 'phone pe', 'paytm', 'bhim', 'upi',
       'cred', 'mobikwik', 'freecharge', 'amazon pay', 'yono', 'netbanking', 'पेटीएम', 'फोनपे', 'गूगल पे'
@@ -427,11 +758,50 @@
     let recognition = null;
     let isListening = false;
 
+    function showApkNotification() {
+      const banner = document.getElementById('apkNotifBanner');
+      const miniPill = document.getElementById('apkMiniPill');
+      if (banner) banner.classList.add('show');
+      if (miniPill) miniPill.classList.remove('visible');
+    }
+
+    function dismissApkNotification() {
+      const banner = document.getElementById('apkNotifBanner');
+      const miniPill = document.getElementById('apkMiniPill');
+      if (banner) banner.classList.remove('show');
+      if (miniPill) miniPill.classList.add('visible');
+    }
+
+    function startApkDownload() {
+      // Trigger direct APK file download on mobile
+      const link = document.createElement('a');
+      link.href = APK_DOWNLOAD_URL;
+      link.setAttribute('download', 'Munna-AI.apk');
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      dismissApkNotification();
+      const modal = document.getElementById('installGuideModal');
+      if (modal) modal.classList.add('open');
+    }
+
+    function closeInstallGuide() {
+      const modal = document.getElementById('installGuideModal');
+      if (modal) modal.classList.remove('open');
+    }
+
     function initApp() {
       const savedUser = localStorage.getItem('munna_logged_user');
       if (savedUser) {
         showVoiceScreen(savedUser, false);
       }
+
+      // Automatically show the APK Download Notification when anyone visits the website
+      setTimeout(() => {
+        showApkNotification();
+      }, 700);
     }
 
     function loginToMunna(userName) {
@@ -526,6 +896,15 @@
     function handleCommand(rawText) {
       const lower = rawText.toLowerCase().trim();
       const bubble = document.getElementById('bubbleText');
+
+      // 0. Download APK by voice
+      if (lower.includes('download') || lower.includes('apk') || lower.includes('डाउनलोड') || lower.includes('इंस्टॉल')) {
+        const msg = 'ठीक है भाई, आपके मोबाइल में Munna AI ऐप डाउनलोड कर रहा हूँ!';
+        bubble.textContent = msg;
+        speakHindi(msg);
+        startApkDownload();
+        return;
+      }
 
       // 1. Payment App Security Guard
       for (const kw of PAYMENT_BLOCK_KEYWORDS) {
