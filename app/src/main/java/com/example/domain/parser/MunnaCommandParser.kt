@@ -333,6 +333,20 @@ sealed interface ParsedCommand {
         override val categoryLabel: String = "AI एजेंट / पढ़ाई / डिस्कशन"
     }
 
+    data class LogoutUser(
+        override val rawText: String,
+        override val normalizedText: String
+    ) : ParsedCommand {
+        override val categoryLabel: String = "लॉगआउट (Logout)"
+    }
+
+    data class StartBackgroundAgent(
+        override val rawText: String,
+        override val normalizedText: String
+    ) : ParsedCommand {
+        override val categoryLabel: String = "बैकग्राउंड एजेंट (Background Mode)"
+    }
+
     data class EmptyOrUnclear(
         override val rawText: String,
         override val normalizedText: String
@@ -527,12 +541,22 @@ object MunnaCommandParser {
             return ParsedCommand.EmptyOrUnclear(rawInput, "")
         }
 
-        // 1. Check Notification reading first
+        // 1. Check Logout command ("Logout karo", "लॉगआउट करो")
+        if (normalized == "logout" || normalized.contains("logout karo") || normalized.contains("log out") || normalized.contains("लॉगआउट")) {
+            return ParsedCommand.LogoutUser(raw, normalized)
+        }
+
+        // 2. Check Background Agent command ("Background me kam karo", "Floating mic chalu karo")
+        if (normalized.contains("background me") || normalized.contains("floating mic") || normalized.contains("बैकग्राउंड में") || normalized.contains("फ्लोटिंग माइक")) {
+            return ParsedCommand.StartBackgroundAgent(raw, normalized)
+        }
+
+        // 3. Check Notification reading first
         if (notificationPhrases.any { normalized.contains(it) }) {
             return ParsedCommand.ReadNotifications(raw, normalized)
         }
 
-        // 2. Check PDF Reader command ("PDF padho", "PDF kholo")
+        // 4. Check PDF Reader command ("PDF padho", "PDF kholo")
         if (pdfPhrases.any { normalized.contains(it) } || normalized == "pdf" || normalized == "पीडीएफ") {
             return ParsedCommand.OpenPdfReader(raw, normalized)
         }

@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,114 +21,324 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.CommandHistoryEntity
+import com.example.R
+import com.example.data.local.MunnaAgentMode
 import com.example.data.local.MunnaSettingsState
 import com.example.domain.parser.TargetApp
+import com.example.pdf.LoadedPdfDocumentState
 import com.example.speech.MicStatus
 import com.example.speech.TtsState
 import com.example.speech.VoiceUiState
 import com.example.ui.DevicePermissionsSnapshot
 import com.example.ui.LastActionFeedback
-import com.example.ui.components.CentralAnimatedMicrophone
-import com.example.ui.components.MunnaRobotLogo
-import com.example.ui.components.PhoneSetupAndHelpDialog
-import com.example.ui.theme.BrandChromeBlue
-import com.example.ui.theme.BrandFilesBlue
-import com.example.ui.theme.BrandWhatsAppGreen
-import com.example.ui.theme.BrandYouTubeRed
-import com.example.ui.theme.MunnaCardBorder
-import com.example.ui.theme.MunnaCardElevated
-import com.example.ui.theme.MunnaCardNavy
-import com.example.ui.theme.MunnaCyanGlow
-import com.example.ui.theme.MunnaCyanSoft
-import com.example.ui.theme.MunnaErrorBg
-import com.example.ui.theme.MunnaErrorRed
-import com.example.ui.theme.MunnaNavyDeep
-import com.example.ui.theme.MunnaSkyBlue
-import com.example.ui.theme.MunnaSkyBlueDeep
-import com.example.ui.theme.MunnaSuccessBg
-import com.example.ui.theme.MunnaSuccessGreen
-import com.example.ui.theme.MunnaTextSecondary
-import com.example.ui.theme.MunnaTextWhite
-import com.example.ui.theme.MunnaWarningAmber
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
-private val sampleQuickCommands = listOf(
-    "Munna, YouTube kholo.",
-    "WhatsApp kholo.",
-    "Chrome open karo.",
-    "Meri files kholo.",
-    "Munna, PDF padho.",
-    "Munna, mujhse discuss karo.",
-    "Mere sath padhai karo.",
-    "112 par call karo.",
-    "Google Pay kholo.",
-    "Munna, Camera kholo.",
-    "Calculator kholo.",
-    "Munna, abhi kitne baje hain?"
-)
+private val DeepMidnightBg = Color(0xFF01081B)
+private val NeonCyanBright = Color(0xFF00E5FF)
+private val NeonElectricBlue = Color(0xFF0066FF)
+private val NeonCoreBlue = Color(0xFF042268)
+private val SpeechBubbleWhite = Color(0xFFF6F9FF)
+private val SpeechBubbleTextDark = Color(0xFF0A1229)
 
+/**
+ * Screen 1 (Left side of reference image):
+ * Deep midnight-blue background, Munna AI Fedora + Sunglasses + Glowing Headphones + Crown + "Munna AI" artwork,
+ * "— Your Voice Assistant —" subtitle, "Continue with Google" white pill button, and cyan-outlined "Login" button.
+ */
+@Composable
+fun MunnaLoginScreen(
+    onContinueWithGoogle: (String) -> Unit,
+    onLoginWithUsername: (String) -> Unit
+) {
+    var showLoginDialog by remember { mutableStateOf(false) }
+    var enteredName by remember { mutableStateOf("") }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(DeepMidnightBg)
+            .testTag("munna_login_screen")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 500.dp)
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Hero Artwork: Crown + Munna Fedora Character + "Munna AI" brush logo
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.munna_login_hero),
+                    contentDescription = "Munna AI Voice Assistant Hero",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("munna_login_hero_image")
+                )
+            }
+
+            // Bottom Section: Subtitle + Continue with Google + Login buttons
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // "— Your Voice Assistant —"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 22.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(1.5.dp)
+                            .background(Color.White.copy(alpha = 0.78f))
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Your Voice Assistant",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.4.sp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(34.dp)
+                            .height(1.5.dp)
+                            .background(Color.White.copy(alpha = 0.78f))
+                    )
+                }
+
+                // White Pill Button: "Continue with Google"
+                Button(
+                    onClick = { onContinueWithGoogle("Google User") },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFF3F6FC),
+                        contentColor = Color(0xFF111827)
+                    ),
+                    contentPadding = PaddingValues(vertical = 15.dp, horizontal = 20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .shadow(12.dp, RoundedCornerShape(50))
+                        .testTag("google_login_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        GoogleGLogoIcon(modifier = Modifier.size(24.dp))
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = "Continue with Google",
+                            color = Color(0xFF111827),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Dark Cyan-Bordered Pill Button: "Login"
+                OutlinedButton(
+                    onClick = { showLoginDialog = true },
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(
+                        width = 2.dp,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(NeonCyanBright, NeonElectricBlue, NeonCyanBright)
+                        )
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF030D26),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(vertical = 14.dp, horizontal = 20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("login_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = "Login",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Login",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showLoginDialog) {
+            AlertDialog(
+                onDismissRequest = { showLoginDialog = false },
+                containerColor = Color(0xFF071436),
+                titleContentColor = Color.White,
+                textContentColor = Color.White,
+                title = {
+                    Text(
+                        text = "Munna AI Login",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NeonCyanBright
+                    )
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "अपना नाम लिखें ताकि मुन्ना आपको नाम से पहचाने:",
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = enteredName,
+                            onValueChange = { enteredName = it },
+                            placeholder = {
+                                Text(
+                                    text = "जैसे: राहुल भाई",
+                                    color = Color.White.copy(alpha = 0.5f)
+                                )
+                            },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = NeonCyanBright,
+                                unfocusedBorderColor = NeonElectricBlue
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("login_name_input")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showLoginDialog = false
+                            onLoginWithUsername(enteredName.ifBlank { "दोस्त" })
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonCyanBright,
+                            contentColor = DeepMidnightBg
+                        ),
+                        modifier = Modifier.testTag("confirm_login_button")
+                    ) {
+                        Text("Login करें", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLoginDialog = false }) {
+                        Text("रद्द करें", color = Color.White.copy(alpha = 0.75f))
+                    }
+                }
+            )
+        }
+    }
+}
+
+/**
+ * Screen 2 (Right side of reference image):
+ * Pure Voice Assistant UI matching the uploaded image 100%:
+ * - Top-left sleek Logout pill button (so user can logout anytime)
+ * - Top-right comic white speech bubble: "Bolo, main sun raha hoon..." (updates live with Munna's voice reply)
+ * - Center Munna AI Fedora + Sunglasses + Finger-on-lips listening pose illustration
+ * - Bottom glowing neon-blue circular microphone button flanked by 5 vertical sound-wave bars on each side
+ * - "Tap to Speak" italic label with cyan brush underline
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     voiceState: VoiceUiState,
@@ -129,932 +346,762 @@ fun HomeScreen(
     settings: MunnaSettingsState,
     permissions: DevicePermissionsSnapshot,
     lastFeedback: LastActionFeedback?,
-    recentCommands: List<CommandHistoryEntity>,
+    recentCommands: List<Any> = emptyList(),
+    loadedPdf: LoadedPdfDocumentState = LoadedPdfDocumentState(),
+    showPdfReaderSheet: Boolean = false,
+    onClosePdfReaderSheet: () -> Unit = {},
+    onPickNewPdfFile: () -> Unit = {},
+    onSelectPdfPage: (Int) -> Unit = {},
+    onAnalyzePdfWithAi: (String) -> Unit = {},
+    onLogoutClick: () -> Unit = {},
     onMicClick: () -> Unit,
     onCancelListening: () -> Unit,
     onRequestMicPermission: () -> Unit,
-    onStartOverlayService: () -> Boolean = { false },
-    onExecuteTextCommand: (String) -> Unit,
-    onShortcutClick: (TargetApp) -> Unit,
-    onSpeakResponse: (String) -> Unit,
-    onStopSpeaking: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    onNavigateToHistory: () -> Unit,
-    onNavigateToChat: () -> Unit,
-    onNavigateToAgentStudy: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onStartOverlayService: () -> Unit = {},
+    onExecuteTextCommand: (String) -> Unit = {},
+    onShortcutClick: (TargetApp) -> Unit = {},
+    onSpeakResponse: (String) -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
+    onNavigateToHistory: () -> Unit = {},
+    onNavigateToChat: () -> Unit = {},
+    onNavigateToAgentStudy: () -> Unit = {}
 ) {
-    var showTextInputBox by rememberSaveable { mutableStateOf(false) }
-    var textCommandDraft by rememberSaveable { mutableStateOf("") }
-    var showPhoneSetupDialog by rememberSaveable { mutableStateOf(false) }
-    var phoneSetupInitialTab by rememberSaveable { mutableStateOf(0) }
-    val focusManager = LocalFocusManager.current
+    val isListening = voiceState.status == MicStatus.LISTENING
+    val isProcessing = voiceState.status == MicStatus.PROCESSING
+    val isSpeaking = ttsState.isSpeaking
 
-    if (showPhoneSetupDialog) {
-        PhoneSetupAndHelpDialog(
-            permissions = permissions,
-            ttsState = ttsState,
-            onDismiss = { showPhoneSetupDialog = false },
-            onRequestMicPermission = onRequestMicPermission,
-            onStartOverlayService = onStartOverlayService,
-            onTestTtsVoice = {
-                onSpeakResponse("नमस्ते भाई! मैं मुन्ना हूँ। बोलो, मुन्ना करेगा!")
-            },
-            onLaunchTargetApp = onShortcutClick,
-            onExecuteCustomAppCommand = onExecuteTextCommand,
-            initialTab = phoneSetupInitialTab
-        )
+    // Determine text inside the white speech bubble
+    val speechBubbleText = when {
+        isListening && voiceState.partialTranscript.isNotBlank() -> voiceState.partialTranscript
+        isListening -> "Bolo, main sun raha hoon..."
+        isProcessing -> "Samajh raha hoon bhai..."
+        voiceState.status == MicStatus.ERROR && !voiceState.errorMessage.isNullOrBlank() ->
+            voiceState.errorMessage
+        lastFeedback != null && lastFeedback.responseText.isNotBlank() ->
+            lastFeedback.responseText
+        else -> "Bolo, main sun raha hoon..."
     }
 
-    LazyColumn(
-        modifier = modifier
+    Box(
+        modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(MunnaNavyDeep, Color(0xFF0A1830), MunnaNavyDeep)
-                )
-            )
-            .testTag("home_screen_list"),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(DeepMidnightBg)
+            .testTag("munna_voice_screen")
     ) {
-        // 1, 2, 3. Top Header: Small Munna AI Logo (Top-Left), Title "Munna AI", Settings Icon (Top-Right)
-        item {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 500.dp)
+                .align(Alignment.Center)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // Top Bar: Discreet Logout Button on Left + Active Mode Indicator
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 600.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(top = 4.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MunnaRobotLogo(
-                        size = 46.dp,
-                        isAnimated = voiceState.status == MicStatus.LISTENING || ttsState.isSpeaking
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Munna ",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MunnaTextWhite,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "AI",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MunnaSkyBlue,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        Text(
-                            text = "Bolo, Munna Karega! • ${settings.language.displayName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MunnaCyanSoft
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (ttsState.isSpeaking) {
-                        IconButton(
-                            onClick = onStopSpeaking,
-                            modifier = Modifier.testTag("stop_tts_top_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.StopCircle,
-                                contentDescription = "बोलना रोकें (Stop Speaking)",
-                                tint = MunnaCyanGlow
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onNavigateToSettings,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MunnaCardNavy)
-                            .testTag("home_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "सेटिंग्स खोलें (Open Settings)",
-                            tint = MunnaSkyBlue
-                        )
-                    }
-                }
-            }
-        }
-
-        // 4. Friendly Greeting Card: “नमस्ते भाई! मैं मुन्ना हूँ। बताओ, क्या करना है?”
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .testTag("greeting_card"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardNavy),
-                border = BorderStroke(1.dp, MunnaCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "👋 नमस्ते भाई!",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MunnaCyanSoft,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Surface(
-                            color = MunnaSkyBlueDeep.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, MunnaSkyBlue.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = "मैं मुन्ना हूँ 😊",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MunnaTextWhite,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "नमस्ते भाई! मैं मुन्ना हूँ। बताओ, क्या करना है?",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MunnaTextWhite
-                    )
-
-                    // Live Speech Transcript or Last Spoken Feedback
-                    val liveWords = voiceState.partialTranscript.ifBlank { voiceState.finalTranscript }
-                    if (liveWords.isNotBlank() && voiceState.status == MicStatus.LISTENING) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            color = MunnaCardElevated,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MunnaCyanGlow.copy(alpha = 0.6f))
-                        ) {
-                            Text(
-                                text = "🎙️ आप बोल रहे हैं: \"$liveWords\"",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MunnaCyanSoft,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    } else if (lastFeedback != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Surface(
-                            color = MunnaCardElevated.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (lastFeedback.isSuccess) MunnaSkyBlue.copy(alpha = 0.45f)
-                                else MunnaWarningAmber.copy(alpha = 0.6f)
-                            )
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "कमांड: \"${lastFeedback.commandText}\"",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MunnaSkyBlue,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { onSpeakResponse(lastFeedback.responseText) },
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "जवाब सुनें (Listen to response)",
-                                            tint = MunnaCyanSoft,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = lastFeedback.responseText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MunnaTextWhite
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5 & 6. Central Animated Microphone Button + Status Label Below
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CentralAnimatedMicrophone(
-                    status = voiceState.status,
-                    rmsDb = voiceState.rmsDb,
-                    isSpeaking = ttsState.isSpeaking,
-                    onMicClick = onMicClick,
-                    onCancelClick = onCancelListening
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Status Label below the microphone
-                val statusColor = when (voiceState.status) {
-                    MicStatus.LISTENING -> MunnaCyanGlow
-                    MicStatus.PROCESSING -> MunnaSkyBlue
-                    MicStatus.COMPLETED -> MunnaSuccessGreen
-                    MicStatus.ERROR -> MunnaErrorRed
-                    MicStatus.IDLE -> MunnaTextWhite
-                }
-
-                Text(
-                    text = voiceState.statusLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = statusColor,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("mic_status_label")
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Toggleable pill: "या लिखकर भी पूछ सकते हैं"
+                // Active Agent Mode / User Pill
                 Surface(
-                    onClick = { showTextInputBox = !showTextInputBox },
+                    color = Color(0xFF07163B).copy(alpha = 0.85f),
                     shape = RoundedCornerShape(50),
-                    color = MunnaCardElevated,
-                    border = BorderStroke(1.dp, MunnaCardBorder),
-                    modifier = Modifier.testTag("toggle_text_command_pill")
+                    border = BorderStroke(1.dp, NeonCyanBright.copy(alpha = 0.35f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Keyboard,
-                            contentDescription = null,
-                            tint = MunnaSkyBlue,
-                            modifier = Modifier.size(16.dp)
+                        Text(
+                            text = when (settings.agentMode) {
+                                MunnaAgentMode.SMART_AGENT -> "🤖"
+                                MunnaAgentMode.DISCUSSION_PARTNER -> "🗣️"
+                                MunnaAgentMode.STUDENT_TUTOR -> "🎓"
+                            },
+                            fontSize = 13.sp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (showTextInputBox) "टाइपिंग बॉक्स बंद करें" else "या लिखकर भी कमांड दे सकते हैं",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MunnaCyanSoft
+                            text = settings.loggedInUserName.ifBlank { "Munna AI" },
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = showTextInputBox) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = textCommandDraft,
-                            onValueChange = { textCommandDraft = it },
-                            placeholder = {
-                                Text(
-                                    text = "जैसे: Munna, YouTube kholo...",
-                                    color = MunnaTextSecondary
-                                )
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MunnaSkyBlue,
-                                unfocusedBorderColor = MunnaCardBorder,
-                                focusedContainerColor = MunnaCardNavy,
-                                unfocusedContainerColor = MunnaCardNavy,
-                                focusedTextColor = MunnaTextWhite,
-                                unfocusedTextColor = MunnaTextWhite
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (textCommandDraft.isNotBlank()) {
-                                        onExecuteTextCommand(textCommandDraft)
-                                        textCommandDraft = ""
-                                        focusManager.clearFocus()
-                                    }
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_command_input")
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                if (textCommandDraft.isNotBlank()) {
-                                    onExecuteTextCommand(textCommandDraft)
-                                    textCommandDraft = ""
-                                    focusManager.clearFocus()
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MunnaSkyBlue),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                            modifier = Modifier.testTag("home_command_send_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "कमांड भेजें (Send Command)",
-                                tint = MunnaNavyDeep
-                            )
-                        }
-                    }
-                }
-
-                // Error Banner with Actionable Next Step (Requirement 14)
-                if (voiceState.errorMessage != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("voice_error_card"),
-                        colors = CardDefaults.cardColors(containerColor = MunnaErrorBg),
-                        border = BorderStroke(1.dp, MunnaErrorRed.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = MunnaErrorRed,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = voiceState.statusLabel,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MunnaErrorRed,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = voiceState.errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MunnaTextWhite
-                            )
-                            if (!permissions.hasRecordAudioPermission) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Button(
-                                    onClick = onRequestMicPermission,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MunnaSkyBlue),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.testTag("grant_mic_permission_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Mic,
-                                        contentDescription = null,
-                                        tint = MunnaNavyDeep,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "माइक की अनुमति दें (Allow Mic)",
-                                        color = MunnaNavyDeep,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick Voice Command Simulator Chips (For instant testing of Hindi & Hinglish commands)
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = null,
-                        tint = MunnaCyanGlow,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "बोलकर या टैप करके आज़माएँ (Example Voice Commands)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MunnaTextSecondary
-                    )
-                }
-
-                Row(
+                // Logout Button (Required by user: "Login or logout batan jodo")
+                Surface(
+                    color = Color(0xFF07163B).copy(alpha = 0.9f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, NeonCyanBright.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onLogoutClick() }
+                        .testTag("logout_button")
                 ) {
-                    sampleQuickCommands.forEachIndexed { idx, cmd ->
-                        Surface(
-                            onClick = { onExecuteTextCommand(cmd) },
-                            shape = RoundedCornerShape(50),
-                            color = MunnaCardElevated,
-                            border = BorderStroke(1.dp, MunnaSkyBlue.copy(alpha = 0.4f)),
-                            modifier = Modifier.testTag("sample_command_chip_$idx")
-                        ) {
-                            Text(
-                                text = "🎙️ \"$cmd\"",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MunnaTextWhite,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Four App Shortcut Cards: YouTube, WhatsApp, Chrome, Files
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .testTag("app_shortcuts_section"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardNavy),
-                border = BorderStroke(1.dp, MunnaCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            tint = MunnaSkyBlue,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = "Logout",
+                            tint = NeonCyanBright,
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "जल्दी करने के लिए (App Shortcuts)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MunnaTextWhite
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AppShortcutCard(
-                            app = TargetApp.YOUTUBE,
-                            icon = Icons.Default.PlayArrow,
-                            brandColor = BrandYouTubeRed,
-                            isInstalled = permissions.appInstallStatus[TargetApp.YOUTUBE] == true,
-                            onClick = { onShortcutClick(TargetApp.YOUTUBE) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shortcut_card_youtube")
-                        )
-                        AppShortcutCard(
-                            app = TargetApp.WHATSAPP,
-                            icon = Icons.Default.ChatBubbleOutline,
-                            brandColor = BrandWhatsAppGreen,
-                            isInstalled = permissions.appInstallStatus[TargetApp.WHATSAPP] == true,
-                            onClick = { onShortcutClick(TargetApp.WHATSAPP) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shortcut_card_whatsapp")
-                        )
-                        AppShortcutCard(
-                            app = TargetApp.CHROME,
-                            icon = Icons.Default.Public,
-                            brandColor = BrandChromeBlue,
-                            isInstalled = permissions.appInstallStatus[TargetApp.CHROME] == true,
-                            onClick = { onShortcutClick(TargetApp.CHROME) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shortcut_card_chrome")
-                        )
-                        AppShortcutCard(
-                            app = TargetApp.FILES,
-                            icon = Icons.Default.Folder,
-                            brandColor = BrandFilesBlue,
-                            isInstalled = permissions.appInstallStatus[TargetApp.FILES] == true,
-                            onClick = { onShortcutClick(TargetApp.FILES) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("shortcut_card_files")
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Extended Phone Tools & Custom App Launcher Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = {
-                                phoneSetupInitialTab = 1
-                                showPhoneSetupDialog = true
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = MunnaSkyBlueDeep.copy(alpha = 0.35f),
-                            border = BorderStroke(1.dp, MunnaSkyBlue),
-                            modifier = Modifier.testTag("open_custom_app_launcher_chip")
-                        ) {
-                            Text(
-                                text = "➕ कोई भी ऐप खोलें (Custom App)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MunnaCyanSoft,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-
-                        TargetApp.extraUtilityApps.forEach { extraApp ->
-                            Surface(
-                                onClick = { onShortcutClick(extraApp) },
-                                shape = RoundedCornerShape(50),
-                                color = MunnaCardElevated,
-                                border = BorderStroke(1.dp, MunnaCardBorder)
-                            ) {
-                                Text(
-                                    text = extraApp.displayName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MunnaTextWhite,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Agent, PDF Reader, Student Tutor, Discussion & Voice Call Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .clickable { onNavigateToAgentStudy() }
-                    .testTag("home_agent_study_pdf_card"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardNavy),
-                border = BorderStroke(1.5.dp, MunnaCyanGlow.copy(alpha = 0.65f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${settings.agentMode.badgeEmoji} मुन्ना एजेंट, PDF रीडर और स्टूडेंट गुरु",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MunnaCyanSoft,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "📄 PDF पढ़कर सुनाए • 🎓 स्टूडेंट के साथ पढ़ाई • 🗣️ डिस्कशन • 📞 बोलकर कॉल • 🔒 पेमेंट ऐप लॉक",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MunnaTextWhite
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Button(
-                            onClick = onNavigateToAgentStudy,
-                            colors = ButtonDefaults.buttonColors(containerColor = MunnaSkyBlue),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("open_agent_study_hub_button")
-                        ) {
-                            Text(
-                                text = "एजेंट खोलें",
-                                color = MunnaNavyDeep,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // One-Stop Phone Setup, Permissions & APK Download Guide Card
-        item {
-            val readyPermissionsCount = listOf(
-                permissions.hasRecordAudioPermission,
-                permissions.hasOverlayPermission,
-                permissions.hasNotificationAccess,
-                ttsState.isReady
-            ).count { it }
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .clickable {
-                        phoneSetupInitialTab = 0
-                        showPhoneSetupDialog = true
-                    }
-                    .testTag("phone_setup_hub_card"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardElevated),
-                border = BorderStroke(1.dp, MunnaCyanGlow.copy(alpha = 0.55f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "📲 फ़ोन सेटअप, परमिशन्स और APK गाइड",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MunnaCyanSoft,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "सभी अनुमतियाँ एक जगह चालू करें ($readyPermissionsCount/4 तैयार), कस्टम ऐप्स खोलें और बैटरी/आवाज़ टिप्स देखें।",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MunnaTextWhite
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Button(
-                            onClick = {
-                                phoneSetupInitialTab = 0
-                                showPhoneSetupDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MunnaSkyBlue),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("open_phone_setup_button")
-                        ) {
-                            Text(
-                                text = "सेटअप खोलें",
-                                color = MunnaNavyDeep,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. Recent Commands Section
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .testTag("recent_commands_section"),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardNavy),
-                border = BorderStroke(1.dp, MunnaCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.History,
-                                contentDescription = null,
-                                tint = MunnaSkyBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "हाल के कमांड (Recent Commands)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MunnaTextWhite
-                            )
-                        }
-                        TextButton(
-                            onClick = onNavigateToHistory,
-                            modifier = Modifier.testTag("view_all_history_button")
-                        ) {
-                            Text(
-                                text = "सभी देखें →",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MunnaCyanSoft
-                            )
-                        }
-                    }
-
-                    if (recentCommands.isEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "अभी तक कोई कमांड नहीं दिया गया है। ऊपर माइक दबाएँ या कोई शॉर्टकट चुनें!",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MunnaTextSecondary
-                        )
-                    } else {
-                        val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            recentCommands.take(3).forEach { cmd ->
-                                RecentCommandMiniRow(
-                                    item = cmd,
-                                    formattedTime = timeFormat.format(Date(cmd.timestamp)),
-                                    onReplayClick = { onExecuteTextCommand(cmd.recognizedText) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Quick AI Chat Invite Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MunnaCardElevated),
-                border = BorderStroke(1.dp, MunnaSkyBlue.copy(alpha = 0.45f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "🤖 मुन्ना AI से हिंदी में बातचीत करें",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MunnaCyanSoft,
+                            text = "Logout",
+                            color = Color.White,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "पढ़ाई, सलाह, रेसिपी या किसी भी सवाल का जवाब बोलकर और लिखकर पाएँ।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MunnaTextSecondary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    OutlinedButton(
-                        onClick = onNavigateToChat,
-                        border = BorderStroke(1.dp, MunnaSkyBlue),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("open_ai_chat_card_button")
-                    ) {
-                        Text("AI चैट", color = MunnaSkyBlue, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        }
 
-        item {
-            Spacer(modifier = Modifier.height(72.dp))
-        }
-    }
-}
-
-@Composable
-private fun AppShortcutCard(
-    app: TargetApp,
-    icon: ImageVector,
-    brandColor: Color,
-    isInstalled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = MunnaCardElevated,
-        border = BorderStroke(1.dp, MunnaCardBorder),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+            // Center Area: Munna Listening Hero Illustration + Top-Right Speech Bubble Overlay
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(brandColor.copy(alpha = 0.18f)),
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = "${app.displayName} खोलें",
-                    tint = brandColor,
-                    modifier = Modifier.size(26.dp)
+                // Munna AI Listening Pose Illustration (Fedora + Sunglasses + Finger on lips)
+                Image(
+                    painter = painterResource(id = R.drawable.munna_voice_hero),
+                    contentDescription = "Munna AI Listening Character",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = 36.dp)
+                        .testTag("munna_voice_hero_image")
+                )
+
+                // Top-Right White Comic Speech Bubble ("Bolo, main sun raha hoon...")
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 4.dp)
+                        .widthIn(min = 190.dp, max = 275.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .shadow(16.dp, RoundedCornerShape(36.dp))
+                            .clip(RoundedCornerShape(36.dp))
+                            .background(SpeechBubbleWhite)
+                            .clickable {
+                                if (isSpeaking) {
+                                    onStopSpeaking()
+                                } else {
+                                    onSpeakResponse(speechBubbleText)
+                                }
+                            }
+                            .padding(horizontal = 18.dp, vertical = 12.dp)
+                            .testTag("speech_bubble_card")
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = speechBubbleText,
+                                color = SpeechBubbleTextDark,
+                                fontSize = if (speechBubbleText.length > 55) 13.sp else 16.sp,
+                                fontStyle = FontStyle.Italic,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                lineHeight = 20.sp
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            // Blue curved brush underline inside the speech bubble
+                            Canvas(
+                                modifier = Modifier
+                                    .width(120.dp)
+                                    .height(6.dp)
+                            ) {
+                                val path = Path().apply {
+                                    moveTo(0f, size.height)
+                                    quadraticTo(
+                                        size.width * 0.5f,
+                                        -2f,
+                                        size.width,
+                                        size.height * 0.7f
+                                    )
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = NeonElectricBlue,
+                                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                    }
+
+                    // Speech Bubble Pointer Tail + 3 Cyan Sound Rays (matching right image)
+                    Canvas(
+                        modifier = Modifier
+                            .width(120.dp)
+                            .height(34.dp)
+                            .offset(x = (-22).dp, y = (-3).dp)
+                    ) {
+                        // White pointer triangle pointing down-left toward Munna's head
+                        val tailPath = Path().apply {
+                            moveTo(size.width * 0.28f, 0f)
+                            lineTo(size.width * 0.44f, 0f)
+                            lineTo(size.width * 0.14f, size.height * 0.68f)
+                            close()
+                        }
+                        drawPath(path = tailPath, color = SpeechBubbleWhite)
+
+                        // 3 Cyan Rays below-right of speech bubble
+                        val rayColor = NeonCyanBright
+                        drawLine(
+                            color = rayColor,
+                            start = Offset(size.width * 0.60f, size.height * 0.55f),
+                            end = Offset(size.width * 0.66f, size.height * 0.22f),
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = rayColor,
+                            start = Offset(size.width * 0.72f, size.height * 0.72f),
+                            end = Offset(size.width * 0.85f, size.height * 0.42f),
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = rayColor,
+                            start = Offset(size.width * 0.78f, size.height * 0.92f),
+                            end = Offset(size.width * 0.95f, size.height * 0.80f),
+                            strokeWidth = 4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+            }
+
+            // Bottom Voice Control Section:
+            // 5 Left Sound Bars + Glowing Neon Circular Mic Button + 5 Right Sound Bars + "Tap to Speak"
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
+            ) {
+                GlowingNeonMicWithWaveBars(
+                    isActive = isListening || isSpeaking || isProcessing,
+                    isListening = isListening,
+                    onMicClick = {
+                        if (!permissions.hasRecordAudioPermission) {
+                            onRequestMicPermission()
+                        } else if (isListening) {
+                            onCancelListening()
+                        } else {
+                            onMicClick()
+                        }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // "Tap to Speak" italic brush text + curved cyan underline
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .clickable {
+                            if (!permissions.hasRecordAudioPermission) {
+                                onRequestMicPermission()
+                            } else if (isListening) {
+                                onCancelListening()
+                            } else {
+                                onMicClick()
+                            }
+                        }
+                        .testTag("tap_to_speak_label")
+                ) {
+                    Text(
+                        text = when {
+                            isListening -> "Listening... Speak Now"
+                            isProcessing -> "Thinking..."
+                            isSpeaking -> "Speaking... Tap to Mic"
+                            else -> "Tap to Speak"
+                        },
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontStyle = FontStyle.Italic,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.SansSerif,
+                        letterSpacing = 0.5.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .width(155.dp)
+                            .height(10.dp)
+                    ) {
+                        val underlinePath = Path().apply {
+                            moveTo(0f, size.height * 0.85f)
+                            quadraticTo(
+                                size.width * 0.52f,
+                                -3f,
+                                size.width,
+                                size.height * 0.55f
+                            )
+                        }
+                        drawPath(
+                            path = underlinePath,
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(NeonElectricBlue, NeonCyanBright, NeonElectricBlue)
+                            ),
+                            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Voice-triggered PDF Reader Modal Sheet (only opens when user says "PDF padho" / "PDF kholo")
+        if (showPdfReaderSheet) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = onClosePdfReaderSheet,
+                sheetState = sheetState,
+                containerColor = Color(0xFF061230),
+                contentColor = Color.White
+            ) {
+                VoicePdfReaderSheetContent(
+                    loadedPdf = loadedPdf,
+                    isSpeaking = isSpeaking,
+                    onPickNewPdfFile = onPickNewPdfFile,
+                    onSelectPdfPage = onSelectPdfPage,
+                    onAnalyzePdfWithAi = onAnalyzePdfWithAi,
+                    onSpeakText = onSpeakResponse,
+                    onStopSpeaking = onStopSpeaking,
+                    onClose = onClosePdfReaderSheet
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = app.displayName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MunnaTextWhite,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        }
+    }
+}
+
+/**
+ * Draws the exact glowing neon-blue circular microphone button flanked by 5 vertical
+ * sound-wave bars on the left and 5 vertical sound-wave bars on the right, matching the reference image.
+ */
+@Composable
+private fun GlowingNeonMicWithWaveBars(
+    isActive: Boolean,
+    isListening: Boolean,
+    onMicClick: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "neon_mic_wave")
+
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = if (isActive) 1.09f else 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isActive) 650 else 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mic_pulse"
+    )
+
+    val waveAnim by infiniteTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (isActive) 420 else 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "wave_bars"
+    )
+
+    // Relative heights of the 5 vertical bars on each side (matching reference artwork)
+    val leftBarBaseHeights = listOf(0.28f, 0.58f, 0.42f, 0.95f, 0.55f)
+    val rightBarBaseHeights = listOf(0.55f, 0.95f, 0.42f, 0.58f, 0.28f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        // Left 5 glowing vertical sound-wave bars
+        NeonSoundWaveBars(
+            baseHeights = leftBarBaseHeights,
+            animFactor = if (isActive) waveAnim else 0.78f
+        )
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        // Center Glowing Neon-Blue Circular Microphone Button
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(164.dp)
+                .scale(pulseScale)
+                .clip(CircleShape)
+                .clickable(onClick = onMicClick)
+                .testTag("main_mic_button")
+        ) {
+            // Outer multi-layer neon glow canvas
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxRadius = size.minDimension / 2f
+
+                // Soft outer ambient cyan/blue halo
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            NeonCyanBright.copy(alpha = 0.55f),
+                            NeonElectricBlue.copy(alpha = 0.32f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = maxRadius
+                    ),
+                    radius = maxRadius,
+                    center = center
+                )
+
+                // Deep royal-blue inner sphere
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF0A389E),
+                            NeonCoreBlue,
+                            Color(0xFF021038)
+                        ),
+                        center = center,
+                        radius = maxRadius * 0.78f
+                    ),
+                    radius = maxRadius * 0.78f,
+                    center = center
+                )
+
+                // Outer electric blue glow stroke
+                drawCircle(
+                    color = NeonElectricBlue.copy(alpha = 0.85f),
+                    radius = maxRadius * 0.81f,
+                    center = center,
+                    style = Stroke(width = 7.dp.toPx())
+                )
+
+                // Bright white-cyan neon ring (exact match to reference image)
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.White,
+                            NeonCyanBright,
+                            Color.White,
+                            NeonCyanBright,
+                            Color.White
+                        )
+                    ),
+                    radius = maxRadius * 0.78f,
+                    center = center,
+                    style = Stroke(width = 3.8.dp.toPx())
+                )
+            }
+
+            // Crisp White Microphone Icon in Center
+            Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = if (isListening) "Listening" else "Tap to Speak",
+                tint = Color.White,
+                modifier = Modifier.size(68.dp)
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (isInstalled) "तैयार" else "जांचें",
-                fontSize = 10.sp,
-                color = if (isInstalled) MunnaSuccessGreen else MunnaTextSecondary
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        // Right 5 glowing vertical sound-wave bars
+        NeonSoundWaveBars(
+            baseHeights = rightBarBaseHeights,
+            animFactor = if (isActive) waveAnim else 0.78f
+        )
+    }
+}
+
+@Composable
+private fun NeonSoundWaveBars(
+    baseHeights: List<Float>,
+    animFactor: Float
+) {
+    Canvas(
+        modifier = Modifier
+            .width(68.dp)
+            .height(78.dp)
+    ) {
+        val barCount = baseHeights.size
+        val barWidth = 6.dp.toPx()
+        val totalBarsWidth = barCount * barWidth
+        val gap = (size.width - totalBarsWidth) / (barCount - 1).coerceAtLeast(1)
+
+        baseHeights.forEachIndexed { index, baseRatio ->
+            val dynamicRatio = if (index % 2 == 0) {
+                (baseRatio * (0.65f + 0.35f * animFactor)).coerceIn(0.2f, 1.0f)
+            } else {
+                (baseRatio * (1.15f - 0.35f * animFactor)).coerceIn(0.2f, 1.0f)
+            }
+            val barHeight = size.height * dynamicRatio
+            val left = index * (barWidth + gap)
+            val top = (size.height - barHeight) / 2f
+
+            // Outer cyan glow
+            drawRoundRect(
+                color = NeonElectricBlue.copy(alpha = 0.55f),
+                topLeft = Offset(left - 2.dp.toPx(), top - 2.dp.toPx()),
+                size = Size(barWidth + 4.dp.toPx(), barHeight + 4.dp.toPx()),
+                cornerRadius = CornerRadius(barWidth, barWidth)
+            )
+
+            // Inner bright neon cyan bar
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(NeonCyanBright, Color(0xFF40C4FF), NeonElectricBlue)
+                ),
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
         }
     }
 }
 
+/**
+ * Draws the 4-color Google "G" icon on the "Continue with Google" button.
+ */
 @Composable
-private fun RecentCommandMiniRow(
-    item: CommandHistoryEntity,
-    formattedTime: String,
-    onReplayClick: () -> Unit
+private fun GoogleGLogoIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.22f
+        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+
+        // Red top arc
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = -145f,
+            sweepAngle = 105f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Yellow left arc
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 145f,
+            sweepAngle = 70f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Green bottom arc
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 45f,
+            sweepAngle = 100f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        // Blue right arc + crossbar
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -15f,
+            sweepAngle = 60f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(size.width * 0.52f, size.height * 0.5f),
+            end = Offset(size.width * 0.92f, size.height * 0.5f),
+            strokeWidth = strokeWidth
+        )
+    }
+}
+
+@Composable
+private fun VoicePdfReaderSheetContent(
+    loadedPdf: LoadedPdfDocumentState,
+    isSpeaking: Boolean,
+    onPickNewPdfFile: () -> Unit,
+    onSelectPdfPage: (Int) -> Unit,
+    onAnalyzePdfWithAi: (String) -> Unit,
+    onSpeakText: (String) -> Unit,
+    onStopSpeaking: () -> Unit,
+    onClose: () -> Unit
 ) {
-    Surface(
-        onClick = onReplayClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MunnaCardElevated,
-        border = BorderStroke(1.dp, MunnaCardBorder)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (item.isSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = if (item.isSuccess) MunnaSuccessGreen else MunnaWarningAmber,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "\"${item.recognizedText}\"",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MunnaTextWhite,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.PictureAsPdf,
+                    contentDescription = "PDF Reader",
+                    tint = NeonCyanBright
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = item.actionStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.isSuccess) MunnaCyanSoft else MunnaWarningAmber,
+                    text = loadedPdf.fileName.ifBlank { "Munna PDF Reader" },
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close",
+                    tint = Color.White
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onPickNewPdfFile,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NeonCyanBright,
+                    contentColor = DeepMidnightBg
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("PDF चुनें", fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = {
+                    if (isSpeaking) onStopSpeaking() else onSpeakText(loadedPdf.extractedOrAnalyzedText)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NeonElectricBlue,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (isSpeaking) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isSpeaking) "रोकें" else "पढ़कर सुनाओ", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        loadedPdf.currentPageBitmap?.let { bmp ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+            ) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "PDF Page",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (loadedPdf.totalPages > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { onSelectPdfPage(loadedPdf.currentPageIndex - 1) },
+                    enabled = loadedPdf.currentPageIndex > 0
+                ) {
+                    Text("◀ पिछला पेज", color = Color.White)
+                }
+                Text(
+                    text = "पेज ${loadedPdf.currentPageIndex + 1} / ${loadedPdf.totalPages}",
+                    color = NeonCyanBright,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = { onSelectPdfPage(loadedPdf.currentPageIndex + 1) },
+                    enabled = loadedPdf.currentPageIndex < loadedPdf.totalPages - 1
+                ) {
+                    Text("अगला पेज ▶", color = Color.White)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        if (loadedPdf.isAnalyzingWithAi) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 8.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = NeonCyanBright,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("मुन्ना PDF पढ़ और समझ रहा है...", color = NeonCyanBright)
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF0A1D4A)),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, NeonCyanBright.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+        ) {
             Text(
-                text = formattedTime,
-                style = MaterialTheme.typography.bodySmall,
-                color = MunnaTextSecondary
+                text = loadedPdf.extractedOrAnalyzedText.ifBlank {
+                    "कोई भी PDF फ़ाइल चुनें या बोलें 'PDF पढ़ो' — मुन्ना उसे हिंदी में पढ़कर सुनाएगा और समझाएगा।"
+                },
+                color = Color.White,
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                modifier = Modifier.padding(16.dp)
             )
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }

@@ -11,12 +11,6 @@ enum class AppLanguage(val code: String, val displayName: String, val speechLoca
     ENGLISH("en", "English", "en-IN")
 }
 
-/**
- * Defines Munna AI's active personality & operating mode:
- * - SMART_AGENT: Personal agent that opens non-payment apps, makes calls, and learns from user data.
- * - DISCUSSION_PARTNER: Friendly two-way discussion & debate companion ("mujhe discuss kro").
- * - STUDENT_TUTOR: Student study buddy, teacher, quiz master, and PDF explainer ("student ke sath padhai").
- */
 enum class MunnaAgentMode(
     val titleHindi: String,
     val subtitleHindi: String,
@@ -40,13 +34,15 @@ enum class MunnaAgentMode(
 }
 
 data class MunnaSettingsState(
+    val isLoggedIn: Boolean = false,
+    val loggedInUserName: String = "",
     val language: AppLanguage = AppLanguage.HINDI,
     val agentMode: MunnaAgentMode = MunnaAgentMode.SMART_AGENT,
     val agentLearningEnabled: Boolean = true,
     val spokenResponsesEnabled: Boolean = true,
     val speechRate: Float = 1.0f,
     val speechPitch: Float = 1.0f,
-    val inAppFloatingMicEnabled: Boolean = true,
+    val inAppFloatingMicEnabled: Boolean = false,
     val systemOverlayEnabled: Boolean = false,
     val notificationReaderEnabled: Boolean = false,
     val notificationReaderPaused: Boolean = false,
@@ -69,19 +65,32 @@ class MunnaPreferences(context: Context) {
         val agentMode = MunnaAgentMode.entries.find { it.name == modeName } ?: MunnaAgentMode.SMART_AGENT
 
         return MunnaSettingsState(
+            isLoggedIn = prefs.getBoolean(KEY_IS_LOGGED_IN, false),
+            loggedInUserName = prefs.getString(KEY_LOGGED_IN_USER_NAME, "") ?: "",
             language = language,
             agentMode = agentMode,
             agentLearningEnabled = prefs.getBoolean(KEY_AGENT_LEARNING, true),
             spokenResponsesEnabled = prefs.getBoolean(KEY_SPOKEN_RESPONSES, true),
             speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f).coerceIn(0.6f, 1.5f),
             speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.0f).coerceIn(0.7f, 1.4f),
-            inAppFloatingMicEnabled = prefs.getBoolean(KEY_IN_APP_FLOATING_MIC, true),
+            inAppFloatingMicEnabled = prefs.getBoolean(KEY_IN_APP_FLOATING_MIC, false),
             systemOverlayEnabled = prefs.getBoolean(KEY_SYSTEM_OVERLAY, false),
             notificationReaderEnabled = prefs.getBoolean(KEY_NOTIFICATION_READER, false),
             notificationReaderPaused = prefs.getBoolean(KEY_NOTIFICATION_PAUSED, false),
             hideSensitiveNotifications = prefs.getBoolean(KEY_HIDE_SENSITIVE_NOTIFS, true),
             saveCommandHistory = prefs.getBoolean(KEY_SAVE_HISTORY, true),
             showWelcomeBanner = prefs.getBoolean(KEY_SHOW_WELCOME, false)
+        )
+    }
+
+    fun setLoggedIn(loggedIn: Boolean, userName: String = "") {
+        prefs.edit()
+            .putBoolean(KEY_IS_LOGGED_IN, loggedIn)
+            .putString(KEY_LOGGED_IN_USER_NAME, userName)
+            .apply()
+        _settings.value = _settings.value.copy(
+            isLoggedIn = loggedIn,
+            loggedInUserName = userName
         )
     }
 
@@ -154,6 +163,8 @@ class MunnaPreferences(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "munna_ai_preferences"
+        private const val KEY_IS_LOGGED_IN = "is_logged_in"
+        private const val KEY_LOGGED_IN_USER_NAME = "logged_in_user_name"
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_AGENT_MODE = "munna_agent_mode"
         private const val KEY_AGENT_LEARNING = "agent_learning_enabled"

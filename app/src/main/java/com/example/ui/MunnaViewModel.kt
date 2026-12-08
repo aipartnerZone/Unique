@@ -144,14 +144,20 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
     private val _loadedPdfState = MutableStateFlow(LoadedPdfDocumentState())
     val loadedPdfState: StateFlow<LoadedPdfDocumentState> = _loadedPdfState.asStateFlow()
 
+    private val _requestOpenPdfPicker = MutableStateFlow(false)
+    val requestOpenPdfPicker: StateFlow<Boolean> = _requestOpenPdfPicker.asStateFlow()
+
+    private val _showPdfReaderSheet = MutableStateFlow(false)
+    val showPdfReaderSheet: StateFlow<Boolean> = _showPdfReaderSheet.asStateFlow()
+
     private var currentSampleDoc: SampleStudyDocument? = null
 
     private val _lastActionFeedback = MutableStateFlow<LastActionFeedback?>(
         LastActionFeedback(
-            commandText = "नमस्ते भाई! मैं मुन्ना एजेंट हूँ।",
+            commandText = "Bolo, main sun raha hoon...",
             categoryLabel = "स्मार्ट एजेंट तैयार (Ready)",
-            responseText = "बोलकर कोई भी नॉन-पेमेंट ऐप खोलें, कॉल लगाएँ, PDF पढ़ें, या मेरे साथ दोस्ताना डिस्कशन और पढ़ाई करें!",
-            statusBadge = "मुन्ना एजेंट तैयार है",
+            responseText = "Bolo, main sun raha hoon...",
+            statusBadge = "मुन्ना तैयार है",
             isSuccess = true
         )
     )
@@ -237,6 +243,45 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
         refreshPermissionsAndAppStatus()
     }
 
+    fun loginUser(userName: String) {
+        val cleanName = userName.trim().ifBlank { "दोस्त" }
+        preferences.setLoggedIn(true, cleanName)
+        viewModelScope.launch {
+            repository.saveLearnedMemory(
+                category = "प्रोफ़ाइल (Profile)",
+                memoryKey = "user_name",
+                memoryValue = "यूज़र का नाम: $cleanName"
+            )
+        }
+        _lastActionFeedback.value = LastActionFeedback(
+            commandText = "Bolo, main sun raha hoon...",
+            categoryLabel = "लॉगिन सफल",
+            responseText = "Bolo, main sun raha hoon...",
+            statusBadge = "स्वागत है $cleanName!",
+            isSuccess = true
+        )
+        speakTextAloud("नमस्ते $cleanName भाई! मैं मुन्ना हूँ। बोलो, मैं सुन रहा हूँ!")
+    }
+
+    fun logoutUser() {
+        voiceManager.cancelListening()
+        ttsManager.stop()
+        _showPdfReaderSheet.value = false
+        preferences.setLoggedIn(false, "")
+    }
+
+    fun consumePdfPickerRequest() {
+        _requestOpenPdfPicker.value = false
+    }
+
+    fun closePdfReaderSheet() {
+        _showPdfReaderSheet.value = false
+    }
+
+    fun openPdfReaderSheet() {
+        _showPdfReaderSheet.value = true
+    }
+
     fun setAgentMode(mode: MunnaAgentMode, speakConfirmation: Boolean = true) {
         preferences.setAgentMode(mode)
         if (speakConfirmation) {
@@ -283,6 +328,7 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
     fun loadPdfFromUri(uri: Uri) {
         viewModelScope.launch {
             currentSampleDoc = null
+            _showPdfReaderSheet.value = true
             val fileName = MunnaPdfHelper.resolveFileName(appContext, uri)
             _loadedPdfState.value = LoadedPdfDocumentState(
                 uriString = uri.toString(),
@@ -613,16 +659,49 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 is ParsedCommand.OpenPdfReader -> {
-                    _currentTab.value = MunnaTab.AGENT_STUDY
-                    val msg = "ठीक है भाई, मैंने PDF रीडर और स्टूडेंट स्टडी सेंटर खोल दिया है। यहाँ आप कोई भी PDF चुनकर मुझसे सुन और समझ सकते हैं!"
+                    _showPdfReaderSheet.value = true
+                    _requestOpenPdfPicker.value = true
+                    val msg = "ठीक है भाई, अपनी PDF फ़ाइल चुनें — मैं उसे पढ़कर सुनाऊँगा और आसान भाषा में समझाऊँगा!"
                     completeLocalCommand(
                         rawText = trimmed,
                         normalizedText = parsed.normalizedText,
                         category = parsed.categoryLabel,
                         spokenResponse = msg,
                         detailText = msg,
-                        statusBadge = "📄 PDF रीडर खोला गया",
+                        statusBadge = "📄 PDF चुनें",
                         isSuccess = true
+                    )
+                }
+
+                is ParsedCommand.LogoutUser -> {
+                    val msg = "ठीक है भाई, लॉगआउट कर रहा हूँ। फिर मिलेंगे!"
+                    completeLocalCommand(
+                        rawText = trimmed,
+                        normalizedText = parsed.normalizedText,
+                        category = parsed.categoryLabel,
+                        spokenResponse = msg,
+                        detailText = msg,
+                        statusBadge = "लॉगआउट किया गया",
+                        isSuccess = true
+                    )
+                    preferences.setLoggedIn(false, "")
+                }
+
+                is ParsedCommand.StartBackgroundAgent -> {
+                    val started = toggleSystemOverlayService(true)
+                    val msg = if (started) {
+                        "ठीक है भाई, बैकग्राउंड फ़्लोटिंग माइक चालू कर दिया है। अब मैं बैकग्राउंड में भी आपकी आवाज़ सुनूँगा!"
+                    } else {
+                        "भाई, बैकग्राउंड माइक के लिए कृपया सेटिंग्स में 'Display over other apps' की अनुमति दें।"
+                    }
+                    completeLocalCommand(
+                        rawText = trimmed,
+                        normalizedText = parsed.normalizedText,
+                        category = parsed.categoryLabel,
+                        spokenResponse = msg,
+                        detailText = msg,
+                        statusBadge = if (started) "बैकग्राउंड एजेंट चालू" else "अनुमति आवश्यक",
+                        isSuccess = started
                     )
                 }
 
