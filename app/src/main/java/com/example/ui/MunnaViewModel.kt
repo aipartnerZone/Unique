@@ -20,6 +20,9 @@ import com.example.data.local.MunnaPreferences
 import com.example.data.local.MunnaRepository
 import com.example.data.local.MunnaSettingsState
 import com.example.data.local.UserMemoryEntity
+import com.example.data.remote.CloudMemoryItem
+import com.example.data.remote.CloudUserProfile
+import com.example.data.remote.MunnaFirestoreRepository
 import com.example.domain.action.AppActionHandler
 import com.example.domain.action.InstalledDeviceAppInfo
 import com.example.domain.parser.MunnaCommandParser
@@ -40,13 +43,16 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -84,7 +90,14 @@ data class DevicePermissionsSnapshot(
     val installedApps: List<InstalledDeviceAppInfo> = emptyList()
 )
 
-class MunnaViewModel(application: Application) : AndroidViewModel(application) {
+class MunnaViewModel @JvmOverloads constructor(
+    application: Application,
+    private val currentUserId: String = "",
+    private val authenticatedDisplayName: String = "",
+    private val authenticatedEmail: String? = null,
+    private val authenticatedPhotoUrl: String? = null,
+    private val firestoreRepository: MunnaFirestoreRepository? = null
+) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     private val database = MunnaDatabase.getInstance(appContext)
@@ -150,6 +163,46 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
     private val _showPdfReaderSheet = MutableStateFlow(false)
     val showPdfReaderSheet: StateFlow<Boolean> = _showPdfReaderSheet.asStateFlow()
 
+    private val _logoutRequested = MutableStateFlow(false)
+    val logoutRequested: StateFlow<Boolean> = _logoutRequested.asStateFlow()
+
+    private val _cloudSyncError = MutableStateFlow<String?>(null)
+    val cloudSyncError: StateFlow<String?> = _cloudSyncError.asStateFlow()
+
+    val cloudProfile: StateFlow<CloudUserProfile?> =
+        if (currentUserId.isNotBlank() && firestoreRepository != null) {
+            firestoreRepository.observeUserProfile(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _cloudSyncError.value = (firestoreError ?: error).localizedMessage
+                    emit(null)
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+        } else {
+            flowOf<CloudUserProfile?>(null)
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+        }
+
+    val cloudMemories: StateFlow<List<CloudMemoryItem>> =
+        if (currentUserId.isNotBlank() && firestoreRepository != null) {
+            firestoreRepository.observeMemories(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _cloudSyncError.value = (firestoreError ?: error).localizedMessage
+                    emit(emptyList())
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        } else {
+            flowOf<List<CloudMemoryItem>>(emptyList())
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        }
+
     private var currentSampleDoc: SampleStudyDocument? = null
 
     private val _lastActionFeedback = MutableStateFlow<LastActionFeedback?>(
@@ -177,6 +230,26 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
         seedInitialDataIfNeeded()
         // Load default sample study note so PDF reader is immediately ready to test
         loadSampleStudyDocument(MunnaPdfHelper.sampleStudyDocuments.first(), speakIntro = false)
+        syncAuthenticatedUserToCloud()
+    }
+
+    private fun syncAuthenticatedUserToCloud() {
+        if (currentUserId.isBlank()) return
+        val resolvedName = authenticatedDisplayName.trim()
+            .ifBlank { authenticatedEmail?.substringBefore("@").orEmpty() }
+            .ifBlank { "Munna User" }
+        preferences.setLoggedIn(true, resolvedName)
+
+        viewModelScope.launch {
+            firestoreRepository?.syncSignedInUserProfile(
+                displayName = resolvedName,
+                email = authenticatedEmail,
+                photoUrl = authenticatedPhotoUrl,
+                agentMode = settings.value.agentMode.name
+            )?.onFailure { err ->
+                _cloudSyncError.value = err.localizedMessage
+            }
+        }
     }
 
     private fun seedInitialDataIfNeeded() {
@@ -243,31 +316,20 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
         refreshPermissionsAndAppStatus()
     }
 
-    fun loginUser(userName: String) {
-        val cleanName = userName.trim().ifBlank { "दोस्त" }
-        preferences.setLoggedIn(true, cleanName)
-        viewModelScope.launch {
-            repository.saveLearnedMemory(
-                category = "प्रोफ़ाइल (Profile)",
-                memoryKey = "user_name",
-                memoryValue = "यूज़र का नाम: $cleanName"
-            )
-        }
-        _lastActionFeedback.value = LastActionFeedback(
-            commandText = "Bolo, main sun raha hoon...",
-            categoryLabel = "लॉगिन सफल",
-            responseText = "Bolo, main sun raha hoon...",
-            statusBadge = "स्वागत है $cleanName!",
-            isSuccess = true
-        )
-        speakTextAloud("नमस्ते $cleanName भाई! मैं मुन्ना हूँ। बोलो, मैं सुन रहा हूँ!")
-    }
-
-    fun logoutUser() {
+    fun prepareForSignOut() {
         voiceManager.cancelListening()
         ttsManager.stop()
         _showPdfReaderSheet.value = false
+        _logoutRequested.value = false
         preferences.setLoggedIn(false, "")
+    }
+
+    fun requestLogout() {
+        _logoutRequested.value = true
+    }
+
+    fun consumeLogoutRequest() {
+        _logoutRequested.value = false
     }
 
     fun consumePdfPickerRequest() {
@@ -284,6 +346,11 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAgentMode(mode: MunnaAgentMode, speakConfirmation: Boolean = true) {
         preferences.setAgentMode(mode)
+        if (currentUserId.isNotBlank()) {
+            viewModelScope.launch {
+                firestoreRepository?.updateAgentMode(mode.name)
+            }
+        }
         if (speakConfirmation) {
             val msg = when (mode) {
                 MunnaAgentMode.SMART_AGENT -> "भाई, अब मैं स्मार्ट एजेंट मोड में हूँ। बताओ कौन सा ऐप खोलना है या किसे कॉल लगाना है?"
@@ -591,6 +658,14 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
                         memoryValue = learned.memoryValue,
                         contactPhone = learned.contactPhone
                     )
+                    if (currentUserId.isNotBlank()) {
+                        firestoreRepository?.upsertCloudMemory(
+                            category = learned.category,
+                            memoryKey = learned.memoryKey,
+                            memoryValue = learned.memoryValue,
+                            contactPhone = learned.contactPhone.takeIf { it.isNotBlank() }
+                        )
+                    }
                 }
             }
 
@@ -684,7 +759,7 @@ class MunnaViewModel(application: Application) : AndroidViewModel(application) {
                         statusBadge = "लॉगआउट किया गया",
                         isSuccess = true
                     )
-                    preferences.setLoggedIn(false, "")
+                    _logoutRequested.value = true
                 }
 
                 is ParsedCommand.StartBackgroundAgent -> {

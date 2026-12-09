@@ -18,21 +18,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.authStateFlow
+import com.example.auth.signOutUser
+import com.example.data.remote.MunnaFirestoreRepository
 import com.example.security.configureAppCheck
 import com.example.service.FloatingMicService
 import com.example.ui.MunnaViewModel
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MunnaLoginScreen
 import com.example.ui.theme.MunnaAITheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
 
@@ -71,8 +87,82 @@ class MainActivity : ComponentActivity() {
 fun MunnaAppRoot(
     externalVoiceQuery: String? = null,
     onConsumeExternalQuery: () -> Unit = {},
-    viewModel: MunnaViewModel = viewModel()
+    auth: FirebaseAuth = Firebase.auth
 ) {
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = Color(0xFF01081B)
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            val signedInUser = currentUser
+            if (signedInUser == null) {
+                // Unauthenticated session: Render real Google Sign-In screen only.
+                // Authenticated ViewModel & Firestore listeners are NOT instantiated here.
+                MunnaLoginScreen(
+                    onAuthSuccess = {
+                        // FirebaseAuth.AuthStateListener automatically updates currentUser
+                    }
+                )
+            } else {
+                // Authenticated session: Key composition & ViewModel by uid so signing out
+                // or switching Google accounts cleanly disposes and recreates all state.
+                key(signedInUser.uid) {
+                    AuthenticatedMunnaVoiceHost(
+                        user = signedInUser,
+                        externalVoiceQuery = externalVoiceQuery,
+                        onConsumeExternalQuery = onConsumeExternalQuery
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedMunnaVoiceHost(
+    user: FirebaseUser,
+    externalVoiceQuery: String?,
+    onConsumeExternalQuery: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var isSigningOut by remember { mutableStateOf(false) }
+
+    val resolvedDisplayName = remember(user.uid, user.displayName, user.email) {
+        user.displayName?.trim()?.takeIf { it.isNotBlank() }
+            ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+            ?: "Munna User"
+    }
+
+    // Instantiate MunnaViewModel keyed by user.uid with R.string.firestore_database_id at DI boundary
+    val viewModel: MunnaViewModel = viewModel(
+        key = user.uid,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                MunnaViewModel(
+                    application = app,
+                    currentUserId = user.uid,
+                    authenticatedDisplayName = resolvedDisplayName,
+                    authenticatedEmail = user.email,
+                    authenticatedPhotoUrl = user.photoUrl?.toString(),
+                    firestoreRepository = MunnaFirestoreRepository(db)
+                )
+            }
+        }
+    )
+
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
@@ -82,6 +172,27 @@ fun MunnaAppRoot(
     val loadedPdfState by viewModel.loadedPdfState.collectAsStateWithLifecycle()
     val requestOpenPdfPicker by viewModel.requestOpenPdfPicker.collectAsStateWithLifecycle()
     val showPdfReaderSheet by viewModel.showPdfReaderSheet.collectAsStateWithLifecycle()
+    val logoutRequested by viewModel.logoutRequested.collectAsStateWithLifecycle()
+
+    val performRealLogout: () -> Unit = {
+        if (!isSigningOut) {
+            isSigningOut = true
+            signOutUser(
+                credentialManager = credentialManager,
+                scope = scope,
+                onBeforeSignOut = { viewModel.prepareForSignOut() },
+                onSignOutComplete = { isSigningOut = false }
+            )
+        }
+    }
+
+    // Handle voice-triggered logout ("Logout karo") via real Firebase Auth + Credential Manager signOut
+    LaunchedEffect(logoutRequested) {
+        if (logoutRequested) {
+            viewModel.consumeLogoutRequest()
+            performRealLogout()
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -122,9 +233,6 @@ fun MunnaAppRoot(
     // Consume voice query forwarded from FloatingMicService
     LaunchedEffect(externalVoiceQuery) {
         if (!externalVoiceQuery.isNullOrBlank()) {
-            if (!settings.isLoggedIn) {
-                viewModel.loginUser("Google User")
-            }
             viewModel.processVoiceOrTextCommand(externalVoiceQuery)
             onConsumeExternalQuery()
         }
@@ -139,53 +247,33 @@ fun MunnaAppRoot(
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = Color(0xFF01081B)
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (!settings.isLoggedIn) {
-                MunnaLoginScreen(
-                    onContinueWithGoogle = { userName ->
-                        viewModel.loginUser(userName)
-                    },
-                    onLoginWithUsername = { userName ->
-                        viewModel.loginUser(userName)
-                    }
-                )
-            } else {
-                HomeScreen(
-                    voiceState = voiceState,
-                    ttsState = ttsState,
-                    settings = settings,
-                    permissions = permissions,
-                    lastFeedback = lastFeedback,
-                    recentCommands = commandHistory,
-                    loadedPdf = loadedPdfState,
-                    showPdfReaderSheet = showPdfReaderSheet,
-                    onClosePdfReaderSheet = { viewModel.closePdfReaderSheet() },
-                    onPickNewPdfFile = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                    onSelectPdfPage = { pageIdx -> viewModel.selectPdfPage(pageIdx) },
-                    onAnalyzePdfWithAi = { action -> viewModel.analyzeCurrentPdfPageWithAi(action) },
-                    onLogoutClick = { viewModel.logoutUser() },
-                    onMicClick = handleMicTap,
-                    onCancelListening = { viewModel.cancelListening() },
-                    onRequestMicPermission = {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    },
-                    onStartOverlayService = {
-                        viewModel.toggleSystemOverlayService(true)
-                    },
-                    onExecuteTextCommand = { cmd -> viewModel.processVoiceOrTextCommand(cmd) },
-                    onShortcutClick = { app -> viewModel.launchShortcutApp(app) },
-                    onSpeakResponse = { text -> viewModel.speakTextAloud(text) },
-                    onStopSpeaking = { viewModel.stopSpeaking() }
-                )
-            }
-        }
-    }
+    HomeScreen(
+        voiceState = voiceState,
+        ttsState = ttsState,
+        settings = settings,
+        permissions = permissions,
+        lastFeedback = lastFeedback,
+        recentCommands = commandHistory,
+        loadedPdf = loadedPdfState,
+        showPdfReaderSheet = showPdfReaderSheet,
+        onClosePdfReaderSheet = { viewModel.closePdfReaderSheet() },
+        onPickNewPdfFile = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+        onSelectPdfPage = { pageIdx -> viewModel.selectPdfPage(pageIdx) },
+        onAnalyzePdfWithAi = { action -> viewModel.analyzeCurrentPdfPageWithAi(action) },
+        authenticatedUserName = resolvedDisplayName,
+        isSigningOut = isSigningOut,
+        onLogoutClick = performRealLogout,
+        onMicClick = handleMicTap,
+        onCancelListening = { viewModel.cancelListening() },
+        onRequestMicPermission = {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        },
+        onStartOverlayService = {
+            viewModel.toggleSystemOverlayService(true)
+        },
+        onExecuteTextCommand = { cmd -> viewModel.processVoiceOrTextCommand(cmd) },
+        onShortcutClick = { app -> viewModel.launchShortcutApp(app) },
+        onSpeakResponse = { text -> viewModel.speakTextAloud(text) },
+        onStopSpeaking = { viewModel.stopSpeaking() }
+    )
 }

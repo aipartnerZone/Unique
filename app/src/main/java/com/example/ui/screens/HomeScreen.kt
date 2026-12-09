@@ -96,6 +96,13 @@ import com.example.speech.VoiceUiState
 import com.example.ui.DevicePermissionsSnapshot
 import com.example.ui.LastActionFeedback
 
+import androidx.credentials.CredentialManager
+import com.example.auth.attemptAutoSignIn
+import com.example.auth.onGoogleSignInClicked
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+
 private val DeepMidnightBg = Color(0xFF01081B)
 private val NeonCyanBright = Color(0xFF00E5FF)
 private val NeonElectricBlue = Color(0xFF0066FF)
@@ -107,14 +114,53 @@ private val SpeechBubbleTextDark = Color(0xFF0A1229)
  * Screen 1 (Left side of reference image):
  * Deep midnight-blue background, Munna AI Fedora + Sunglasses + Glowing Headphones + Crown + "Munna AI" artwork,
  * "— Your Voice Assistant —" subtitle, "Continue with Google" white pill button, and cyan-outlined "Login" button.
+ * Both buttons trigger real Google Sign-In via Jetpack Credential Manager + Firebase Authentication.
  */
 @Composable
 fun MunnaLoginScreen(
-    onContinueWithGoogle: (String) -> Unit,
-    onLoginWithUsername: (String) -> Unit
+    onAuthSuccess: () -> Unit
 ) {
-    var showLoginDialog by remember { mutableStateOf(false) }
-    var enteredName by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var isLoading by remember { mutableStateOf(false) }
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Attempt silent Google auto-sign-in on startup if previously authorized
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = onAuthSuccess,
+            onUnauthenticated = { /* Stay on Login screen for interactive Google Sign-In */ },
+            scope = scope
+        )
+    }
+
+    val triggerInteractiveGoogleSignIn: () -> Unit = {
+        if (!isLoading) {
+            isLoading = true
+            authErrorMessage = null
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isLoading = false
+                    authErrorMessage = null
+                    onAuthSuccess()
+                },
+                onAuthError = { message ->
+                    isLoading = false
+                    authErrorMessage = message
+                },
+                scope = scope,
+                onAuthCancelled = {
+                    isLoading = false
+                }
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -148,7 +194,7 @@ fun MunnaLoginScreen(
                 )
             }
 
-            // Bottom Section: Subtitle + Continue with Google + Login buttons
+            // Bottom Section: Subtitle + Error Banner (if any) + Continue with Google + Login buttons
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,7 +207,7 @@ fun MunnaLoginScreen(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 22.dp)
+                        .padding(bottom = 18.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -187,13 +233,36 @@ fun MunnaLoginScreen(
                     )
                 }
 
-                // White Pill Button: "Continue with Google"
+                if (!authErrorMessage.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xFF3B1020),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFFFF6B8A).copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                            .testTag("auth_error_banner")
+                    ) {
+                        Text(
+                            text = authErrorMessage.orEmpty(),
+                            color = Color(0xFFFFD6DF),
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
+                // White Pill Button: "Continue with Google" (Real Credential Manager Google Sign-In)
                 Button(
-                    onClick = { onContinueWithGoogle("Google User") },
+                    onClick = triggerInteractiveGoogleSignIn,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFFF3F6FC),
-                        contentColor = Color(0xFF111827)
+                        contentColor = Color(0xFF111827),
+                        disabledContainerColor = Color(0xFFD6DEEE),
+                        disabledContentColor = Color(0xFF475569)
                     ),
                     contentPadding = PaddingValues(vertical = 15.dp, horizontal = 20.dp),
                     modifier = Modifier
@@ -202,26 +271,42 @@ fun MunnaLoginScreen(
                         .shadow(12.dp, RoundedCornerShape(50))
                         .testTag("google_login_button")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        GoogleGLogoIcon(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.width(14.dp))
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            color = NeonElectricBlue,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Continue with Google",
+                            text = "Signing in...",
                             color = Color(0xFF111827),
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            GoogleGLogoIcon(modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Text(
+                                text = "Continue with Google",
+                                color = Color(0xFF111827),
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Dark Cyan-Bordered Pill Button: "Login"
+                // Dark Cyan-Bordered Pill Button: "Login" (Triggers real Google account chooser)
                 OutlinedButton(
-                    onClick = { showLoginDialog = true },
+                    onClick = triggerInteractiveGoogleSignIn,
+                    enabled = !isLoading,
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(
                         width = 2.dp,
@@ -260,72 +345,6 @@ fun MunnaLoginScreen(
                 }
             }
         }
-
-        if (showLoginDialog) {
-            AlertDialog(
-                onDismissRequest = { showLoginDialog = false },
-                containerColor = Color(0xFF071436),
-                titleContentColor = Color.White,
-                textContentColor = Color.White,
-                title = {
-                    Text(
-                        text = "Munna AI Login",
-                        fontWeight = FontWeight.ExtraBold,
-                        color = NeonCyanBright
-                    )
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = "अपना नाम लिखें ताकि मुन्ना आपको नाम से पहचाने:",
-                            color = Color.White.copy(alpha = 0.88f),
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = enteredName,
-                            onValueChange = { enteredName = it },
-                            placeholder = {
-                                Text(
-                                    text = "जैसे: राहुल भाई",
-                                    color = Color.White.copy(alpha = 0.5f)
-                                )
-                            },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = NeonCyanBright,
-                                unfocusedBorderColor = NeonElectricBlue
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("login_name_input")
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showLoginDialog = false
-                            onLoginWithUsername(enteredName.ifBlank { "दोस्त" })
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonCyanBright,
-                            contentColor = DeepMidnightBg
-                        ),
-                        modifier = Modifier.testTag("confirm_login_button")
-                    ) {
-                        Text("Login करें", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showLoginDialog = false }) {
-                        Text("रद्द करें", color = Color.White.copy(alpha = 0.75f))
-                    }
-                }
-            )
-        }
     }
 }
 
@@ -353,6 +372,8 @@ fun HomeScreen(
     onPickNewPdfFile: () -> Unit = {},
     onSelectPdfPage: (Int) -> Unit = {},
     onAnalyzePdfWithAi: (String) -> Unit = {},
+    authenticatedUserName: String = "",
+    isSigningOut: Boolean = false,
     onLogoutClick: () -> Unit = {},
     onMicClick: () -> Unit,
     onCancelListening: () -> Unit,
@@ -425,7 +446,7 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = settings.loggedInUserName.ifBlank { "Munna AI" },
+                            text = authenticatedUserName.ifBlank { settings.loggedInUserName.ifBlank { "Munna AI" } },
                             color = Color.White.copy(alpha = 0.9f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -435,29 +456,37 @@ fun HomeScreen(
                     }
                 }
 
-                // Logout Button (Required by user: "Login or logout batan jodo")
+                // Real Firebase Auth + Credential Manager Logout Button
                 Surface(
                     color = Color(0xFF07163B).copy(alpha = 0.9f),
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(1.dp, NeonCyanBright.copy(alpha = 0.55f)),
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable { onLogoutClick() }
+                        .clickable(enabled = !isSigningOut) { onLogoutClick() }
                         .testTag("logout_button")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = "Logout",
-                            tint = NeonCyanBright,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
+                        if (isSigningOut) {
+                            CircularProgressIndicator(
+                                color = NeonCyanBright,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = "Logout",
+                                tint = NeonCyanBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Logout",
+                            text = if (isSigningOut) "Logging out..." else "Logout",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold

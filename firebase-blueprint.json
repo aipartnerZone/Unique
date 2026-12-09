@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Munna AI user profile synced on login.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in Munna AI."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional verified Google email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL."
+        },
+        "agentMode": {
+          "type": "string",
+          "enum": ["SMART_AGENT", "DISCUSSION_PARTNER", "STUDENT_TUTOR"],
+          "description": "Active Munna AI agent mode."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "agentMode", "createdAt", "updatedAt"]
+    },
+    "CloudMemory": {
+      "title": "CloudMemory",
+      "description": "Personal facts and contacts learned by Munna AI for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "category": {
+          "type": "string",
+          "description": "Memory category label."
+        },
+        "memoryKey": {
+          "type": "string",
+          "description": "Stable deduplication key for this memory."
+        },
+        "memoryValue": {
+          "type": "string",
+          "description": "Learned personal fact or contact summary."
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "Optional phone number for voice calling."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when memory was created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when memory was last updated (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "category", "memoryKey", "memoryValue", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/CloudMemory" },
+      "description": "User-scoped learned memories and voice contacts."
+    }
+  }
+}
