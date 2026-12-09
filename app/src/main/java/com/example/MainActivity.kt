@@ -35,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.auth.authStateFlow
 import com.example.auth.signOutUser
 import com.example.data.remote.MunnaFirestoreRepository
 import com.example.security.configureAppCheck
@@ -89,7 +88,17 @@ fun MunnaAppRoot(
     onConsumeExternalQuery: () -> Unit = {},
     auth: FirebaseAuth = Firebase.auth
 ) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var currentUser by remember(auth) { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -106,7 +115,7 @@ fun MunnaAppRoot(
                 // Authenticated ViewModel & Firestore listeners are NOT instantiated here.
                 MunnaLoginScreen(
                     onAuthSuccess = {
-                        // FirebaseAuth.AuthStateListener automatically updates currentUser
+                        currentUser = auth.currentUser
                     }
                 )
             } else {

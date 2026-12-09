@@ -126,10 +126,11 @@ fun MunnaLoginScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // Attempt silent Google auto-sign-in on startup if previously authorized
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
@@ -140,6 +141,8 @@ fun MunnaLoginScreen(
 
     val triggerInteractiveGoogleSignIn: () -> Unit = {
         if (!isLoading) {
+            autoSignInJob?.cancel()
+            autoSignInJob = null
             isLoading = true
             authErrorMessage = null
             onGoogleSignInClicked(
