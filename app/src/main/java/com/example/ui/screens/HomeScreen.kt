@@ -390,6 +390,7 @@ fun HomeScreen(
 ) {
     val isListening = voiceState.status == MicStatus.LISTENING
     val isProcessing = voiceState.status == MicStatus.PROCESSING
+    val isGeneratingVoice = ttsState.isGeneratingVoice
     val isSpeaking = ttsState.isSpeaking
 
     // Determine text inside the white speech bubble
@@ -627,8 +628,9 @@ fun HomeScreen(
                     .padding(bottom = 14.dp)
             ) {
                 GlowingNeonMicWithWaveBars(
-                    isActive = isListening || isSpeaking || isProcessing,
+                    isActive = isListening || isSpeaking || isProcessing || isGeneratingVoice,
                     isListening = isListening,
+                    rmsDb = voiceState.rmsDb,
                     onMicClick = {
                         if (!permissions.hasRecordAudioPermission) {
                             onRequestMicPermission()
@@ -659,9 +661,10 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = when {
-                            isListening -> "Listening... Speak Now"
-                            isProcessing -> "Thinking..."
-                            isSpeaking -> "Speaking... Tap to Mic"
+                            isListening -> "Bolo, sun raha hoon..."
+                            isProcessing -> "Soch raha hoon..."
+                            isGeneratingVoice -> "Awaaz taiyar hai..."
+                            isSpeaking -> "Bol raha hoon..."
                             else -> "Tap to Speak"
                         },
                         color = Color.White,
@@ -730,6 +733,7 @@ fun HomeScreen(
 private fun GlowingNeonMicWithWaveBars(
     isActive: Boolean,
     isListening: Boolean,
+    rmsDb: Float,
     onMicClick: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "neon_mic_wave")
@@ -754,6 +758,16 @@ private fun GlowingNeonMicWithWaveBars(
         label = "wave_bars"
     )
 
+    // Normalize Android SpeechRecognizer rmsDb (typically -2f..10f) into 0.35f..1.0f for reactive live voice bars
+    val liveVoiceFactor = if (isListening) {
+        val normalizedRms = ((rmsDb + 2f) / 12f).coerceIn(0f, 1f)
+        (0.35f + normalizedRms * 0.65f).coerceIn(0.35f, 1f)
+    } else if (isActive) {
+        waveAnim
+    } else {
+        0.78f
+    }
+
     // Relative heights of the 5 vertical bars on each side (matching reference artwork)
     val leftBarBaseHeights = listOf(0.28f, 0.58f, 0.42f, 0.95f, 0.55f)
     val rightBarBaseHeights = listOf(0.55f, 0.95f, 0.42f, 0.58f, 0.28f)
@@ -766,7 +780,7 @@ private fun GlowingNeonMicWithWaveBars(
         // Left 5 glowing vertical sound-wave bars
         NeonSoundWaveBars(
             baseHeights = leftBarBaseHeights,
-            animFactor = if (isActive) waveAnim else 0.78f
+            animFactor = liveVoiceFactor
         )
 
         Spacer(modifier = Modifier.width(14.dp))
@@ -855,7 +869,7 @@ private fun GlowingNeonMicWithWaveBars(
         // Right 5 glowing vertical sound-wave bars
         NeonSoundWaveBars(
             baseHeights = rightBarBaseHeights,
-            animFactor = if (isActive) waveAnim else 0.78f
+            animFactor = liveVoiceFactor
         )
     }
 }

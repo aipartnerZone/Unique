@@ -85,6 +85,18 @@ class AppActionHandler(private val context: Context) {
     }
 
     /**
+     * Returns a clean list of installed non-payment app labels so the AI Voice Agent
+     * knows every real app it can open on this device.
+     */
+    fun getLaunchableNonPaymentAppNames(limit: Int = 60): List<String> {
+        return getInstalledLaunchableApps()
+            .filter { !it.isBlockedPaymentApp }
+            .map { it.label }
+            .distinct()
+            .take(limit)
+    }
+
+    /**
      * Strictly blocks launching any Payment, UPI, Wallet, or Banking application.
      */
     fun buildBlockedPaymentAppResult(
@@ -92,9 +104,9 @@ class AppActionHandler(private val context: Context) {
         language: AppLanguage = AppLanguage.HINDI
     ): ActionExecutionResult {
         val spoken = when (language) {
-            AppLanguage.HINDI -> "सुरक्षा नियम: भाई, आपके पैसों और बैंक खाते की सुरक्षा के लिए मैं कोई भी पेमेंट या यूपीआई ऐप ($blockedAppName) नहीं खोलता हूँ। कृपया इसे स्वयं खोलें।"
-            AppLanguage.HINGLISH -> "Security Rule: Bhai, aapke paiso ki suraksha ke liye main koi bhi Payment ya UPI app ($blockedAppName) nahi kholta hoon."
-            AppLanguage.ENGLISH -> "Security Rule: For your financial safety, Munna AI never opens payment or banking apps ($blockedAppName)."
+            AppLanguage.HINDI -> "भाई, आपके पैसों की सुरक्षा के लिए मैं $blockedAppName जैसा कोई भी पेमेंट या बैंकिंग ऐप नहीं खोलता। इसे आप खुद ही खोलिए।"
+            AppLanguage.HINGLISH -> "Bhai, aapke paison ki suraksha ke liye main $blockedAppName jaisa koi bhi payment ya banking app nahi kholta. Ise aap khud kholiye."
+            AppLanguage.ENGLISH -> "For your financial safety, I never open payment or banking apps like $blockedAppName. Please open it yourself."
         }
         return ActionExecutionResult(
             isSuccess = false,
@@ -110,7 +122,6 @@ class AppActionHandler(private val context: Context) {
      * NEVER reports that an app opened unless startActivity() actually succeeded.
      */
     fun launchTargetApp(app: TargetApp, language: AppLanguage = AppLanguage.HINDI): ActionExecutionResult {
-        // 1. Try explicit package launch intents first
         for (pkg in app.primaryPackages) {
             val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
             if (launchIntent != null) {
@@ -124,7 +135,6 @@ class AppActionHandler(private val context: Context) {
             }
         }
 
-        // 2. Try standard Android System Action / Category fallback intents
         val fallbackIntent = buildSystemFallbackIntent(app)
         if (fallbackIntent != null) {
             fallbackIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -138,57 +148,73 @@ class AppActionHandler(private val context: Context) {
             }
         }
 
-        // 3. Truthful Failure Report: App is not installed on this device/emulator
         return buildAppUnavailableResult(app.displayName, language)
     }
 
     /**
-     * Attempts to launch ANY installed non-payment app by spoken name or package name.
-     * Strictly enforces PaymentAppSecurityGuard so payment/banking apps are never opened.
+     * Attempts to launch ANY installed non-payment app by spoken name, Hindi phonetic name,
+     * fuzzy match, or package name. Strictly enforces PaymentAppSecurityGuard before launching.
      */
     fun launchCustomAppByName(
         requestedAppName: String,
         language: AppLanguage = AppLanguage.HINDI
     ): ActionExecutionResult {
-        val cleanQuery = requestedAppName.trim().lowercase()
+        val rawClean = requestedAppName.trim().lowercase()
+        if (rawClean.isBlank()) {
+            return buildAppUnavailableResult("App", language)
+        }
 
-        // 1. Security Check: Never open any Payment or Banking app!
-        if (PaymentAppSecurityGuard.isPaymentOrBankingApp(cleanQuery)) {
+        // 1. Security Check on spoken name FIRST: Never open any Payment or Banking app!
+        if (PaymentAppSecurityGuard.isPaymentOrBankingApp(rawClean)) {
             return buildBlockedPaymentAppResult(requestedAppName.uppercase(), language)
         }
 
-        // 2. Check if it matches any of our known TargetApp entries
-        val matchedTarget = TargetApp.entries.find { target ->
-            target.displayName.lowercase() == cleanQuery ||
-                target.aliases.any { it == cleanQuery || cleanQuery.contains(it) }
-        }
-        if (matchedTarget != null) {
-            return launchTargetApp(matchedTarget, language)
+        // Expand Hindi/Hinglish phonetic aliases to canonical searchable queries
+        val searchCandidates = buildSearchCandidates(rawClean)
+
+        // 2. Check if any candidate matches our curated TargetApp entries
+        for (candidate in searchCandidates) {
+            val matchedTarget = TargetApp.entries.find { target ->
+                target.displayName.lowercase() == candidate ||
+                    target.aliases.any { alias -> alias == candidate || (alias.length >= 4 && candidate.contains(alias)) }
+            }
+            if (matchedTarget != null) {
+                return launchTargetApp(matchedTarget, language)
+            }
         }
 
-        // 3. Dynamically search ALL installed launcher activities on the user's phone
+        // 3. Dynamically search ALL installed launcher activities with ranked exact + fuzzy matching
         try {
             val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
             }
             val resolveInfos = packageManager.queryIntentActivities(mainIntent, 0)
 
-            // Prioritize exact label match first, then partial label/package match
-            val matchedInfo = resolveInfos.firstOrNull { info ->
-                val label = info.loadLabel(packageManager)?.toString()?.trim()?.lowercase().orEmpty()
-                label == cleanQuery
-            } ?: resolveInfos.firstOrNull { info ->
-                val label = info.loadLabel(packageManager)?.toString()?.trim()?.lowercase().orEmpty()
-                val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
-                label.contains(cleanQuery) || cleanQuery.contains(label) && label.length >= 3 || pkg.contains(cleanQuery)
+            var bestScore = 0
+            var bestResolveInfo: android.content.pm.ResolveInfo? = null
+
+            for (info in resolveInfos) {
+                val pkg = info.activityInfo?.packageName.orEmpty()
+                if (pkg.isBlank() || pkg == context.packageName) continue
+                val label = info.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+                val labelLower = label.lowercase()
+                val pkgLower = pkg.lowercase()
+
+                for (candidate in searchCandidates) {
+                    val score = scoreAppMatch(candidate, labelLower, pkgLower)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestResolveInfo = info
+                    }
+                }
             }
 
-            if (matchedInfo != null) {
-                val label = matchedInfo.loadLabel(packageManager)?.toString()?.trim().orEmpty()
-                val pkg = matchedInfo.activityInfo?.packageName.orEmpty()
-                val activityName = matchedInfo.activityInfo?.name.orEmpty()
+            if (bestResolveInfo != null && bestScore >= MIN_FUZZY_MATCH_SCORE) {
+                val label = bestResolveInfo.loadLabel(packageManager)?.toString()?.trim().orEmpty()
+                val pkg = bestResolveInfo.activityInfo?.packageName.orEmpty()
+                val activityName = bestResolveInfo.activityInfo?.name.orEmpty()
 
-                // Security Check on resolved package and label!
+                // 4. Security Check on RESOLVED package and label!
                 if (PaymentAppSecurityGuard.isPaymentOrBankingApp(label, pkg)) {
                     return buildBlockedPaymentAppResult(label.ifBlank { requestedAppName }, language)
                 }
@@ -214,6 +240,91 @@ class AppActionHandler(private val context: Context) {
         return buildAppUnavailableResult(requestedAppName.replaceFirstChar { it.uppercase() }, language)
     }
 
+    private fun buildSearchCandidates(rawQuery: String): List<String> {
+        val candidates = linkedSetOf<String>()
+        val normalized = rawQuery
+            .replace(Regex("[।.,!?\"'`]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (normalized.isNotBlank()) {
+            candidates.add(normalized)
+        }
+
+        // Map popular Hindi/Hinglish app names to their English Android launcher names
+        for ((canonical, aliases) in EXTRA_PHONETIC_APP_ALIASES) {
+            if (aliases.any { alias ->
+                    normalized == alias ||
+                        normalized.contains(alias) && alias.length >= 4
+                }
+            ) {
+                candidates.add(canonical)
+            }
+        }
+        return candidates.toList()
+    }
+
+    private fun scoreAppMatch(query: String, labelLower: String, pkgLower: String): Int {
+        if (query.isBlank() || labelLower.isBlank()) return 0
+
+        val compactQuery = query.replace(" ", "")
+        val compactLabel = labelLower.replace(" ", "")
+
+        if (labelLower == query || compactLabel == compactQuery) return 100
+        if (labelLower.startsWith(query) || compactLabel.startsWith(compactQuery)) return 90
+
+        val labelWords = labelLower.split(Regex("[\\s\\-_]+")).filter { it.isNotBlank() }
+        val queryWords = query.split(Regex("[\\s\\-_]+")).filter { it.isNotBlank() }
+
+        if (labelWords.any { it == query } || queryWords.any { it == labelLower }) return 86
+        if (query.length >= 3 && labelLower.contains(query)) return 80
+        if (labelLower.length >= 3 && query.contains(labelLower)) return 76
+        if (compactQuery.length >= 4 && pkgLower.contains(compactQuery)) return 72
+
+        // Fuzzy edit distance match for Indian speech-to-text typos (e.g., "filipkart" -> "flipkart")
+        if (compactQuery.length >= 4 && compactLabel.length >= 4) {
+            val distance = levenshteinDistance(compactQuery, compactLabel)
+            val maxAllowed = when {
+                compactQuery.length >= 7 -> 2
+                else -> 1
+            }
+            if (distance <= maxAllowed) {
+                return 75 - (distance * 8)
+            }
+        }
+
+        // Word-level fuzzy check against multi-word app names (e.g., "Disney+ Hotstar", "Google Drive")
+        if (compactQuery.length >= 4) {
+            for (word in labelWords) {
+                if (word.length >= 4 && levenshteinDistance(compactQuery, word) <= 1) {
+                    return 68
+                }
+            }
+        }
+
+        return 0
+    }
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        val m = a.length
+        val n = b.length
+        if (kotlin.math.abs(m - n) > 3) return 99
+        val prev = IntArray(n + 1) { it }
+        val curr = IntArray(n + 1)
+        for (i in 1..m) {
+            curr[0] = i
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(
+                    curr[j - 1] + 1,
+                    prev[j] + 1,
+                    prev[j - 1] + cost
+                )
+            }
+            curr.copyInto(prev)
+        }
+        return prev[n]
+    }
+
     /**
      * Places a phone call using either direct CALL_PHONE (when permission granted) or Dialer (ACTION_DIAL).
      * Can match saved contact names from Munna's learned memory!
@@ -227,7 +338,6 @@ class AppActionHandler(private val context: Context) {
         val cleanTarget = targetNameOrNumber.trim()
         var resolvedDigits = extractedDigits
 
-        // If the user spoke a contact name (like "Papa", "Mummy", "Rahul"), look up in Munna's saved contacts memory
         if (resolvedDigits.length < 3 && cleanTarget.isNotBlank()) {
             val matchedContact = savedMemories.firstOrNull { mem ->
                 mem.contactPhone.isNotBlank() && (
@@ -254,9 +364,9 @@ class AppActionHandler(private val context: Context) {
                     }
                     context.startActivity(callIntent)
                     val spoken = when (language) {
-                        AppLanguage.HINDI -> "ठीक है भाई, $cleanTarget ($resolvedDigits) पर सीधा कॉल लगा रहा हूँ।"
-                        AppLanguage.HINGLISH -> "Theek hai bhai, $cleanTarget ($resolvedDigits) par direct call laga raha hoon."
-                        AppLanguage.ENGLISH -> "Calling $cleanTarget ($resolvedDigits) now."
+                        AppLanguage.HINDI -> "ठीक है भाई, $cleanTarget पर कॉल लगा रहा हूँ।"
+                        AppLanguage.HINGLISH -> "Theek hai bhai, $cleanTarget par direct call laga raha hoon."
+                        AppLanguage.ENGLISH -> "Calling $cleanTarget now."
                     }
                     return ActionExecutionResult(
                         isSuccess = true,
@@ -270,15 +380,14 @@ class AppActionHandler(private val context: Context) {
                 }
             }
 
-            // Fallback to opening Dialer pre-filled with the phone number
             return try {
                 val dialIntent = Intent(Intent.ACTION_DIAL, telUri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(dialIntent)
                 val spoken = when (language) {
-                    AppLanguage.HINDI -> "ठीक है भाई, $cleanTarget का नंबर ($resolvedDigits) डायलर में लगा दिया है।"
-                    AppLanguage.HINGLISH -> "Theek hai bhai, $cleanTarget ka number ($resolvedDigits) dialer mein laga diya hai."
+                    AppLanguage.HINDI -> "ठीक है भाई, $cleanTarget का नंबर डायलर में लगा दिया है।"
+                    AppLanguage.HINGLISH -> "Theek hai bhai, $cleanTarget ka number dialer mein laga diya hai."
                     AppLanguage.ENGLISH -> "Opened dialer with $resolvedDigits ready to call."
                 }
                 ActionExecutionResult(
@@ -286,37 +395,36 @@ class AppActionHandler(private val context: Context) {
                     appLaunched = true,
                     spokenResponse = spoken,
                     statusSummary = "📞 डायलर खोला गया ($resolvedDigits)",
-                    detailMessage = "$spoken (सीधा कॉल लगाने के लिए सेटअप में 'Direct Call Permission' चालू करें)"
-                )
-            } catch (e: Exception) {
-                ActionExecutionResult(
-                    isSuccess = false,
-                    spokenResponse = "माफ़ करना भाई, इस डिवाइस पर कॉल डायलर उपलब्ध नहीं है।",
-                    statusSummary = "कॉल सुविधा अनुपलब्ध",
-                    detailMessage = "इस डिवाइस पर फ़ोन डायलर नहीं मिला।"
-                )
-            }
-        } else {
-            // User said "Rahul ko call karo" without a saved number — open Dialer and tell user how to save the contact
-            return try {
-                val dialIntent = Intent(Intent.ACTION_DIAL).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(dialIntent)
-                val spoken = "भाई, मैंने कॉल डायलर खोल दिया है। यदि आप बोलें कि '$cleanTarget का नंबर 98... है', तो अगली बार मैं नाम सुनते ही सीधा कॉल लगा दूँगा!"
-                ActionExecutionResult(
-                    isSuccess = true,
-                    appLaunched = true,
-                    spokenResponse = spoken,
-                    statusSummary = "📞 डायलर खोला गया ($cleanTarget का नंबर सेव करें)",
                     detailMessage = spoken
                 )
             } catch (e: Exception) {
                 ActionExecutionResult(
                     isSuccess = false,
-                    spokenResponse = "भाई, $cleanTarget को कॉल करने के लिए कृपया नंबर बोलें (जैसे: '9876543210 पर कॉल करो')।",
+                    spokenResponse = "माफ़ करना भाई, इस फ़ोन पर कॉल डायलर नहीं मिला।",
+                    statusSummary = "कॉल सुविधा अनुपलब्ध",
+                    detailMessage = "इस डिवाइस पर फ़ोन डायलर नहीं मिला।"
+                )
+            }
+        } else {
+            return try {
+                val dialIntent = Intent(Intent.ACTION_DIAL).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(dialIntent)
+                val spoken = "भाई, डायलर खोल दिया है। अगली बार बस बोल देना कि '$cleanTarget का नंबर ये है', फिर मैं नाम लेते ही कॉल लगा दूँगा।"
+                ActionExecutionResult(
+                    isSuccess = true,
+                    appLaunched = true,
+                    spokenResponse = spoken,
+                    statusSummary = "📞 डायलर खोला गया",
+                    detailMessage = spoken
+                )
+            } catch (e: Exception) {
+                ActionExecutionResult(
+                    isSuccess = false,
+                    spokenResponse = "भाई, कॉल करने के लिए कृपया फ़ोन नंबर बोलें।",
                     statusSummary = "नंबर आवश्यक है",
-                    detailMessage = "कृपया नंबर बोलें या एजेंट मेमोरी में संपर्क नंबर सेव करें।"
+                    detailMessage = "कृपया नंबर बोलें या संपर्क नंबर सेव करें।"
                 )
             }
         }
@@ -355,9 +463,9 @@ class AppActionHandler(private val context: Context) {
 
     private fun buildLaunchSuccessResult(appName: String, language: AppLanguage): ActionExecutionResult {
         val spoken = when (language) {
-            AppLanguage.HINDI -> "ठीक है भाई, $appName खोल रहा हूँ।"
-            AppLanguage.HINGLISH -> "Theek hai bhai, $appName khol raha hoon."
-            AppLanguage.ENGLISH -> "Sure brother, opening $appName now."
+            AppLanguage.HINDI -> "जी भाई, $appName खोल रहा हूँ।"
+            AppLanguage.HINGLISH -> "Haan bhai, $appName khol raha hoon."
+            AppLanguage.ENGLISH -> "Sure, opening $appName right now."
         }
         return ActionExecutionResult(
             isSuccess = true,
@@ -370,16 +478,16 @@ class AppActionHandler(private val context: Context) {
 
     private fun buildAppUnavailableResult(appName: String, language: AppLanguage): ActionExecutionResult {
         val spoken = when (language) {
-            AppLanguage.HINDI -> "माफ़ करना भाई, आपके फ़ोन में $appName ऐप इंस्टॉल नहीं मिला।"
-            AppLanguage.HINGLISH -> "Maaf karna bhai, aapke phone mein $appName app installed nahi mila."
-            AppLanguage.ENGLISH -> "Sorry, $appName is not installed on this device."
+            AppLanguage.HINDI -> "अरे भाई, आपके फ़ोन में $appName ऐप इंस्टॉल नहीं मिला।"
+            AppLanguage.HINGLISH -> "Are bhai, aapke phone mein $appName app installed nahi mila."
+            AppLanguage.ENGLISH -> "Sorry, I couldn't find $appName installed on your phone."
         }
         return ActionExecutionResult(
             isSuccess = false,
             appLaunched = false,
             spokenResponse = spoken,
-            statusSummary = "$appName फ़ोन में उपलब्ध नहीं है (Not Installed)",
-            detailMessage = "$spoken कृपया Google Play Store से $appName इंस्टॉल करें।"
+            statusSummary = "$appName फ़ोन में उपलब्ध नहीं है",
+            detailMessage = spoken
         )
     }
 
@@ -389,14 +497,14 @@ class AppActionHandler(private val context: Context) {
         val formattedTime = timeFormatter.format(now)
 
         val spoken = when (language) {
-            AppLanguage.HINDI -> "भाई, अभी समय $formattedTime हुआ है।"
-            AppLanguage.HINGLISH -> "Bhai, abhi time $formattedTime hua hai."
-            AppLanguage.ENGLISH -> "Right now, the time is $formattedTime."
+            AppLanguage.HINDI -> "भाई, अभी $formattedTime बज रहे हैं।"
+            AppLanguage.HINGLISH -> "Bhai, abhi $formattedTime baj rahe hain."
+            AppLanguage.ENGLISH -> "Right now, it is $formattedTime."
         }
         return ActionExecutionResult(
             isSuccess = true,
             spokenResponse = spoken,
-            statusSummary = "समय बताया गया: $formattedTime",
+            statusSummary = "समय: $formattedTime",
             detailMessage = spoken
         )
     }
@@ -414,26 +522,74 @@ class AppActionHandler(private val context: Context) {
         return ActionExecutionResult(
             isSuccess = true,
             spokenResponse = spoken,
-            statusSummary = "तारीख बताई गई: $formattedDate",
+            statusSummary = "तारीख: $formattedDate",
             detailMessage = spoken
         )
     }
 
     fun getGreetingResponse(language: AppLanguage = AppLanguage.HINDI): ActionExecutionResult {
         val spoken = when (language) {
-            AppLanguage.HINDI -> "हाँ भाई, मैं मुन्ना ध्यान से सुन रहा हूँ! मैं कोई भी ऐप खोल सकता हूँ (पेमेंट ऐप छोड़कर), कॉल लगा सकता हूँ, PDF पढ़ सकता हूँ और आपके साथ पढ़ाई या डिस्कशन कर सकता हूँ!"
-            AppLanguage.HINGLISH -> "Haan bhai, main Munna dhyan se sun raha hoon! Batao, kaunsa app kholna hai, call lagana hai, PDF padhna hai ya padhai/discuss karna hai?"
-            AppLanguage.ENGLISH -> "Yes brother, Munna is listening! I can open any non-payment app, make calls, read PDFs, or study and discuss with you."
+            AppLanguage.HINDI -> "हाँ भाई, बोलो! मैं मुन्ना सुन रहा हूँ, क्या करना है?"
+            AppLanguage.HINGLISH -> "Haan bhai, bolo! Main Munna sun raha hoon, kya karna hai?"
+            AppLanguage.ENGLISH -> "Hey! I'm Munna, listening to you. What would you like to do?"
         }
         return ActionExecutionResult(
             isSuccess = true,
             spokenResponse = spoken,
-            statusSummary = "मुन्ना एजेंट तैयार है (Ready)",
+            statusSummary = "मुन्ना तैयार है",
             detailMessage = spoken
         )
     }
 
     companion object {
         private const val TAG = "AppActionHandler"
+        private const val MIN_FUZZY_MATCH_SCORE = 64
+
+        /**
+         * Popular Hindi/Hinglish/spoken aliases mapped to canonical Android launcher app names
+         * so voice commands can open practically ANY installed non-payment app effortlessly.
+         */
+        private val EXTRA_PHONETIC_APP_ALIASES: Map<String, List<String>> = mapOf(
+            "spotify" to listOf("spotify", "spotifi", "स्पॉटिफाई", "स्पॉटिफ़ाई", "स्पोटिफाई"),
+            "jiosaavn" to listOf("jiosaavn", "jio saavn", "saavn", "जियोसावन", "सावन"),
+            "wynk" to listOf("wynk", "wynk music", "विंक", "विंक म्यूजिक"),
+            "youtube music" to listOf("youtube music", "yt music", "यूट्यूब म्यूजिक"),
+            "amazon" to listOf("amazon", "amezon", "अमेज़न", "अमेजन", "ऐमज़ॉन"),
+            "flipkart" to listOf("flipkart", "filipkart", "फ्लिपकार्ट", "फ़्लिपकार्ट"),
+            "meesho" to listOf("meesho", "misho", "मीशो", "मिशो"),
+            "myntra" to listOf("myntra", "mintra", "मिंत्रा", "मंत्रा"),
+            "zomato" to listOf("zomato", "zomaito", "ज़ोमैटो", "जोमैटो"),
+            "swiggy" to listOf("swiggy", "swigi", "स्विगी", "स्विग्गी"),
+            "blinkit" to listOf("blinkit", "ब्लिंकिट"),
+            "zepto" to listOf("zepto", "ज़ेप्टो", "जेप्टो"),
+            "netflix" to listOf("netflix", "नेटफ्लिक्स", "नेटफ़्लिक्स"),
+            "hotstar" to listOf("hotstar", "jiohotstar", "disney hotstar", "हॉटस्टार", "जियोहॉटस्टार"),
+            "jiocinema" to listOf("jiocinema", "jio cinema", "जियोसिनेमा", "जियो सिनेमा"),
+            "prime video" to listOf("prime video", "amazon prime", "प्राइम वीडियो"),
+            "sonyliv" to listOf("sonyliv", "sony liv", "सोनीलिव", "सोनी लिव"),
+            "mx player" to listOf("mx player", "एमएक्स प्लेयर"),
+            "facebook" to listOf("facebook", "fb", "फ़ेसबुक", "फेसबुक"),
+            "snapchat" to listOf("snapchat", "snap", "स्नैपचैट"),
+            "x" to listOf("twitter", "ट्विटर", "एक्स"),
+            "linkedin" to listOf("linkedin", "लिंक्डइन"),
+            "truecaller" to listOf("truecaller", "true caller", "ट्रूकॉलर", "ट्रू कॉलर"),
+            "messages" to listOf("messages", "sms", "message", "मैसेज", "मैसेजेस", "एसएमएस"),
+            "contacts" to listOf("contacts", "contact", "कॉन्टैक्ट", "कॉन्टैक्ट्स", "संपर्क"),
+            "calendar" to listOf("calendar", "calender", "कैलेंडर"),
+            "notes" to listOf("notes", "keep", "google keep", "नोट्स", "नोट"),
+            "drive" to listOf("drive", "google drive", "ड्राइव", "गूगल ड्राइव"),
+            "docs" to listOf("docs", "google docs", "डॉक्स"),
+            "meet" to listOf("meet", "google meet", "मीट", "गूगल मीट"),
+            "zoom" to listOf("zoom", "ज़ूम", "जूम"),
+            "ola" to listOf("ola", "ओला"),
+            "uber" to listOf("uber", "उबर", "ऊबर"),
+            "rapido" to listOf("rapido", "रैपिडो"),
+            "irctc" to listOf("irctc", "रेलवे", "ट्रेन ऐप"),
+            "canva" to listOf("canva", "कैनवा"),
+            "digilocker" to listOf("digilocker", "digi locker", "डिजिलॉकर"),
+            "physics wallah" to listOf("physics wallah", "pw", "फिजिक्स वाला"),
+            "duolingo" to listOf("duolingo", "डुओलिंगो"),
+            "chatgpt" to listOf("chatgpt", "chat gpt", "चैटजीपीटी")
+        )
     }
 }

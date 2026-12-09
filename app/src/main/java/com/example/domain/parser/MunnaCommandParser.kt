@@ -652,11 +652,9 @@ object MunnaCommandParser {
             return ParsedCommand.TellDate(raw, normalized)
         }
 
-        // 10. Check Greeting / "Munna, meri baat suno"
-        if (wakePrefixes.contains(normalized) || greetingAndListenPhrases.any { normalized == it || normalized.contains(it) }) {
-            if (normalized.split(" ").size <= 6) {
-                return ParsedCommand.GreetingOrListen(raw, normalized)
-            }
+        // 10. Bare wake-word check only ("Munna", "Hey Munna"); route real greetings/conversation to AI Voice Agent
+        if (wakePrefixes.contains(normalized)) {
+            return ParsedCommand.GreetingOrListen(raw, normalized)
         }
 
         // 11. Check if user asked to open ANY custom installed app by name (e.g. "Spotify kholo", "Truecaller open karo")

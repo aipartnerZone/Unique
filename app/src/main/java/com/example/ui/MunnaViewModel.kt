@@ -40,12 +40,22 @@ import com.example.speech.MunnaVoiceManager
 import com.example.speech.TtsState
 import com.example.speech.VoiceUiState
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +66,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
 
 enum class MunnaTab {
     HOME,
@@ -109,28 +120,123 @@ class MunnaViewModel @JvmOverloads constructor(
         onVoiceInputRecognized(recognizedText)
     }
 
-    // Lazy initialization of Gemini 3.8 Flash model via Firebase AI Logic
-    private val geminiModel by lazy {
+    // Shared persona instruction for natural, human-like Indian voice & chat interactions
+    private val munnaSystemInstruction = content {
+        text(
+            """
+            आप 'Munna AI' (मुन्ना) हैं — एक असली दोस्त और बड़े भाई जैसा रियल वॉइस एजेंट।
+            बात करने का अंदाज़:
+            1. बिल्कुल असली इंसान और पक्के दोस्त की तरह स्वाभाविक, गरमजोशी भरी और सरल हिंदी या हिंग्लिश में बात करें ("अरे भाई", "बिल्कुल यार", "चलो करते हैं", "हां बताओ")। रोबोट या ग्राहक सेवा जैसी भाषा कभी न बोलें।
+            2. वॉइस जवाब छोटे, स्पष्ट और बोलने में स्वाभाविक रखें (1 से 3 छोटे वाक्य)। बुलेट पॉइंट्स, स्टार (*), या लंबे पैराग्राफ न बोलें ताकि सुनने में असली बातचीत लगे।
+            3. सुरक्षा नियम: आप फ़ोन में इंस्टॉल कोई भी सामान्य ऐप खोल सकते हैं, लेकिन किसी भी Payment, UPI, Wallet या Banking ऐप (Google Pay, PhonePe, Paytm, BHIM, CRED, YONO, HDFC, SBI, ICICI आदि) को कभी नहीं खोलते।
+            4. आप यूज़र की पिछली बातों और सेव की गई यादों को ध्यान में रखते हैं। डिस्कशन मोड में दोस्ताना चर्चा करें और स्टूडेंट मोड में आसान भारतीय उदाहरणों से पढ़ाएँ।
+            """.trimIndent()
+        )
+    }
+
+    // Structured JSON schema allowing the Voice Agent to both converse naturally AND execute real Android actions
+    private val voiceAgentSchema = Schema.obj(
+        properties = mapOf(
+            "action" to Schema.enumeration(
+                values = listOf("NONE", "OPEN_APP", "MAKE_CALL", "OPEN_PDF", "BLOCKED_PAYMENT"),
+                description = "Use OPEN_APP when the user wants to launch any installed non-payment app; BLOCKED_PAYMENT if they ask for any payment/UPI/banking app; MAKE_CALL if they want to call someone; OPEN_PDF if they want to read a PDF; NONE for normal conversation, Q&A, discussion, or study."
+            ),
+            "targetAppName" to Schema.string(
+                description = "Exact app name from the installed apps list when action is OPEN_APP, or blocked app name when action is BLOCKED_PAYMENT. Empty string otherwise.",
+                nullable = true
+            ),
+            "phoneOrContact" to Schema.string(
+                description = "Contact name or phone digits when action is MAKE_CALL. Empty string otherwise.",
+                nullable = true
+            ),
+            "spokenReply" to Schema.string(
+                description = "Natural, warm, human-like spoken reply in Hindi/Hinglish (1 to 3 short conversational sentences, no markdown, no bullets, no emojis) that Munna will speak aloud."
+            )
+        ),
+        optionalProperties = listOf("targetAppName", "phoneOrContact")
+    )
+
+    private fun createGeneralModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
+            modelName = modelName,
+            generationConfig = generationConfig {
+                temperature = 0.75f
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            },
+            systemInstruction = munnaSystemInstruction
+        )
+
+    private fun createVoiceAgentModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
             generationConfig = generationConfig {
                 temperature = 0.7f
+                responseMimeType = "application/json"
+                responseSchema = voiceAgentSchema
+                maxOutputTokens = 4096
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
             },
-            systemInstruction = content {
-                text(
-                    """
-                    आप 'Munna AI' (मुन्ना AI) हैं — भारतीय Android यूज़र्स के लिए एक बेहद दोस्ताना, समझदार, भरोसेमंद पर्सनल AI एजेंट, डिस्कशन पार्टनर और स्टूडेंट टीचर (Study Buddy)।
-                    आपकी टैगलाइन है: "Bolo, Munna Karega!"
-                    मुख्य नियम:
-                    1. हमेशा सरल, आदरपूर्ण और दोस्ताना हिंदी (या यूज़र चाहे तो हिंग्लिश/English) में बात करें, जैसे एक अपना दोस्त या बड़ा भाई बात करता है ("हाँ भाई", "बिल्कुल दोस्त", "चलो समझते हैं")।
-                    2. सुरक्षा नियम: आप फ़ोन के सभी सामान्य ऐप्स खोल सकते हैं, लेकिन किसी भी Payment, UPI या Banking ऐप (Google Pay, PhonePe, Paytm, BHIM आदि) को कभी नहीं खोलते।
-                    3. आप यूज़र के डेटा और पुरानी बातों से सीखते हैं (Personal Memory) और बातचीत में उसका ध्यान रखते हैं।
-                    4. जब यूज़र डिस्कस करने कहे ('Discussion Mode'), तो अपने विचार रखें और अंत में यूज़र से एक दिलचस्प सवाल भी पूछें ताकि चर्चा जारी रहे।
-                    5. जब यूज़र स्टूडेंट हो या पढ़ाई करने कहे ('Student Tutor Mode'), तो कठिन से कठिन विषय को रोज़मर्रा के आसान भारतीय उदाहरणों से समझाएँ और समझ जांचने के लिए छोटे सवाल पूछें।
-                    """.trimIndent()
-                )
-            }
+            systemInstruction = munnaSystemInstruction
         )
+
+    // Primary & fallback models initialized lazily (App Check is guaranteed initialized first)
+    private val primaryGeneralModel by lazy {
+        createGeneralModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackGeneralModel by lazy {
+        createGeneralModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    private val primaryVoiceAgentModel by lazy {
+        createVoiceAgentModel(modelName = "gemini-4-hydrogen", level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackVoiceAgentModel by lazy {
+        createVoiceAgentModel(modelName = "gemini-3.5-flash-lite", level = ThinkingLevel.MINIMAL)
+    }
+
+    // Multi-turn in-memory voice conversation turns so Munna remembers natural back-and-forth dialogue
+    private val voiceConversationHistory = mutableListOf<Content>()
+
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase()
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
+    }
+
+    private suspend fun <T> runWithFallback(
+        primary: GenerativeModel = primaryGeneralModel,
+        fallback: GenerativeModel = fallbackGeneralModel,
+        block: suspend (GenerativeModel) -> T
+    ): T {
+        try {
+            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
     private val _currentTab = MutableStateFlow(MunnaTab.HOME)
@@ -319,6 +425,7 @@ class MunnaViewModel @JvmOverloads constructor(
     fun prepareForSignOut() {
         voiceManager.cancelListening()
         ttsManager.stop()
+        voiceConversationHistory.clear()
         _showPdfReaderSheet.value = false
         _logoutRequested.value = false
         preferences.setLoggedIn(false, "")
@@ -494,9 +601,13 @@ class MunnaViewModel @JvmOverloads constructor(
 
             try {
                 val bitmap = current.currentPageBitmap
-                val response = withTimeout(60_000L) {
-                    if (bitmap != null && !current.isSampleDocument) {
-                        geminiModel.generateContent(
+                val output = runWithFallback(
+                    primary = primaryGeneralModel,
+                    fallback = fallbackGeneralModel
+                ) { model ->
+                    val buffer = StringBuilder()
+                    val stream = if (bitmap != null && !current.isSampleDocument) {
+                        model.generateContentStream(
                             content {
                                 image(bitmap)
                                 text("फ़ाइल: ${current.fileName}, पेज ${current.currentPageIndex + 1}/${current.totalPages}.\nनिर्देश: $instruction")
@@ -504,20 +615,26 @@ class MunnaViewModel @JvmOverloads constructor(
                         )
                     } else {
                         val baseText = current.extractedOrAnalyzedText
-                        geminiModel.generateContent(
+                        model.generateContentStream(
                             "नोट्स सामग्री:\n$baseText\n\nनिर्देश: $instruction"
                         )
                     }
+                    stream.collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            buffer.append(delta)
+                        }
+                    }
+                    buffer.toString().trim()
                 }
 
-                val output = response.text?.trim().orEmpty()
                 if (output.isNotBlank()) {
                     _loadedPdfState.value = _loadedPdfState.value.copy(
                         isAnalyzingWithAi = false,
                         extractedOrAnalyzedText = output
                     )
                     repository.addChatMessage("MUNNA", "📄 [${current.fileName} - पेज ${current.currentPageIndex + 1}]:\n$output")
-                    speakTextAloud(output.replace("*", "").take(320))
+                    speakTextAloud(output.replace("*", "").take(340))
                 } else {
                     _loadedPdfState.value = _loadedPdfState.value.copy(isAnalyzingWithAi = false)
                 }
@@ -923,6 +1040,12 @@ class MunnaViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Real Conversational Voice Agent Brain:
+     * Uses structured JSON via `gemini-4-hydrogen` (ThinkingLevel.LOW) + `gemini-3.5-flash-lite` (MINIMAL)
+     * failover with multi-turn memory and the live list of installed non-payment apps so Munna can BOTH
+     * talk naturally like a real human friend AND open ANY installed non-payment app, make calls, or read PDFs.
+     */
     private suspend fun handleGeneralAiCommand(
         rawText: String,
         parsed: ParsedCommand.AskAiQuestion
@@ -930,64 +1053,205 @@ class MunnaViewModel @JvmOverloads constructor(
         val currentSettings = settings.value
         try {
             val agentContext = learnAndBuildAgentContext(rawText)
-            val langInstruction = when (currentSettings.language) {
-                AppLanguage.HINDI -> "सरल, दोस्ताना हिंदी (देवनागरी) में 2 से 4 वाक्यों में जवाब दें।"
-                AppLanguage.HINGLISH -> "सरल, दोस्ताना Hinglish (Roman script) में 2 से 4 वाक्यों में जवाब दें।"
-                AppLanguage.ENGLISH -> "Respond in simple, friendly Indian English in 2-4 sentences."
-            }
-
-            val response = withTimeout(60_000L) {
-                geminiModel.generateContent(
-                    """
-                    $agentContext
-                    
-                    यूज़र ने कहा: "$rawText"
-                    निर्देश: $langInstruction
-                    """.trimIndent()
-                )
-            }
-
-            val answerText = response.text?.trim().orEmpty()
-            if (answerText.isNotBlank()) {
-                repository.addChatMessage("USER", rawText)
-                repository.addChatMessage("MUNNA", answerText)
-
-                completeLocalCommand(
-                    rawText = rawText,
-                    normalizedText = parsed.normalizedText,
-                    category = "${currentSettings.agentMode.badgeEmoji} ${currentSettings.agentMode.titleHindi}",
-                    spokenResponse = answerText.replace("*", ""),
-                    detailText = answerText,
-                    statusBadge = "मुन्ना एजेंट ने जवाब दिया",
-                    isSuccess = true
-                )
+            val installedAppNames = actionHandler.getLaunchableNonPaymentAppNames(limit = 60)
+            val appsContextLine = if (installedAppNames.isNotEmpty()) {
+                installedAppNames.joinToString(", ")
             } else {
-                throw IllegalStateException("AI से खाली उत्तर प्राप्त हुआ।")
+                "YouTube, Chrome, Camera, Settings, Files, Calculator, Clock, Dialer"
+            }
+
+            val langInstruction = when (currentSettings.language) {
+                AppLanguage.HINDI -> "spokenReply को बिल्कुल असली इंसान की तरह सरल, दोस्ताना बोलचाल की हिंदी (देवनागरी) में 1 से 3 छोटे वाक्यों में लिखें।"
+                AppLanguage.HINGLISH -> "spokenReply ko bilkul asli insaan aur dost ki tarah natural Hinglish (Roman script) mein 1 se 3 chhote sentences mein likhein."
+                AppLanguage.ENGLISH -> "Write spokenReply in natural, warm, conversational Indian English (1 to 3 short sentences)."
+            }
+
+            val userPrompt = """
+                $agentContext
+                फ़ोन में इंस्टॉल सामान्य ऐप्स (जिन्हें आप खोल सकते हैं): $appsContextLine
+                सुरक्षा नियम: किसी भी Payment, UPI, Wallet या Banking ऐप (GPay, PhonePe, Paytm, BHIM, CRED, YONO, Bank आदि) के लिए हमेशा action = "BLOCKED_PAYMENT" चुनें।
+                यदि यूज़र किसी भी सामान्य ऐप को खोलने को कहे (सीधे या घुमाकर, जैसे 'गाना सुनने वाला ऐप खोलो' या 'शॉपिंग ऐप खोलो'), तो ऊपर दी गई इंस्टॉल ऐप्स की लिस्ट में से सबसे सही ऐप का नाम targetAppName में दें और action = "OPEN_APP" चुनें।
+                यदि यूज़र सिर्फ बात कर रहा है, हाल-चाल पूछ रहा है, पढ़ाई या डिस्कशन कर रहा है, तो action = "NONE" चुनें और असली दोस्त की तरह जवाब दें।
+                भाषा निर्देश: $langInstruction
+
+                यूज़र ने अभी बोला: "$rawText"
+            """.trimIndent()
+
+            val jsonString = runWithFallback(
+                primary = primaryVoiceAgentModel,
+                fallback = fallbackVoiceAgentModel
+            ) { model ->
+                val chat = model.startChat(history = voiceConversationHistory.toList())
+                val buffer = StringBuilder()
+                chat.sendMessageStream(userPrompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        buffer.append(delta)
+                    }
+                }
+                buffer.toString().trim()
+            }
+
+            if (jsonString.isBlank()) {
+                throw IllegalStateException("AI एजेंट से खाली उत्तर प्राप्त हुआ।")
+            }
+
+            val json = JSONObject(jsonString)
+            val agentAction = json.optString("action", "NONE").uppercase()
+            val targetAppName = json.optString("targetAppName", "").trim()
+            val phoneOrContact = json.optString("phoneOrContact", "").trim()
+            val aiSpokenReply = json.optString("spokenReply", "").trim()
+
+            // Save clean conversational turn into multi-turn voice memory (cap at 10 exchanges = 20 Content items)
+            if (aiSpokenReply.isNotBlank()) {
+                voiceConversationHistory.add(content("user") { text(rawText) })
+                voiceConversationHistory.add(content("model") { text(aiSpokenReply) })
+                while (voiceConversationHistory.size > MAX_VOICE_HISTORY_ENTRIES) {
+                    voiceConversationHistory.removeAt(0)
+                }
+            }
+
+            when (agentAction) {
+                "BLOCKED_PAYMENT" -> {
+                    val blockedLabel = targetAppName.ifBlank { "Payment App" }
+                    val blockedResult = actionHandler.buildBlockedPaymentAppResult(blockedLabel, currentSettings.language)
+                    val spoken = aiSpokenReply.ifBlank { blockedResult.spokenResponse }
+                    repository.addChatMessage("USER", rawText)
+                    repository.addChatMessage("MUNNA", spoken)
+                    completeLocalCommand(
+                        rawText = rawText,
+                        normalizedText = parsed.normalizedText,
+                        category = "🔒 पेमेंट सुरक्षा लॉक",
+                        spokenResponse = spoken,
+                        detailText = spoken,
+                        statusBadge = blockedResult.statusSummary,
+                        isSuccess = false
+                    )
+                }
+
+                "OPEN_APP" -> {
+                    if (targetAppName.isNotBlank()) {
+                        val launchResult = actionHandler.launchCustomAppByName(targetAppName, currentSettings.language)
+                        val spoken = if (launchResult.appLaunched) {
+                            aiSpokenReply.ifBlank { launchResult.spokenResponse }
+                        } else {
+                            // Never falsely claim an app opened if startActivity did not succeed!
+                            launchResult.spokenResponse
+                        }
+                        repository.addChatMessage("USER", rawText)
+                        repository.addChatMessage("MUNNA", spoken)
+                        completeLocalCommand(
+                            rawText = rawText,
+                            normalizedText = parsed.normalizedText,
+                            category = "ऐप खोलें ($targetAppName)",
+                            spokenResponse = spoken,
+                            detailText = spoken,
+                            statusBadge = launchResult.statusSummary,
+                            isSuccess = launchResult.isSuccess
+                        )
+                    } else {
+                        val fallbackReply = aiSpokenReply.ifBlank { "भाई, बताइए कौन-सा ऐप खोलना है?" }
+                        repository.addChatMessage("USER", rawText)
+                        repository.addChatMessage("MUNNA", fallbackReply)
+                        completeLocalCommand(
+                            rawText = rawText,
+                            normalizedText = parsed.normalizedText,
+                            category = "${currentSettings.agentMode.badgeEmoji} ${currentSettings.agentMode.titleHindi}",
+                            spokenResponse = fallbackReply,
+                            detailText = fallbackReply,
+                            statusBadge = "मुन्ना एजेंट",
+                            isSuccess = true
+                        )
+                    }
+                }
+
+                "MAKE_CALL" -> {
+                    val digits = phoneOrContact.filter { it.isDigit() || it == '+' }
+                    val memories = repository.getMemoriesSnapshot()
+                    val callResult = actionHandler.placeVoiceCall(
+                        targetNameOrNumber = phoneOrContact.ifBlank { rawText },
+                        extractedDigits = digits,
+                        savedMemories = memories,
+                        language = currentSettings.language
+                    )
+                    val spoken = if (callResult.isSuccess && aiSpokenReply.isNotBlank()) {
+                        aiSpokenReply
+                    } else {
+                        callResult.spokenResponse
+                    }
+                    repository.addChatMessage("USER", rawText)
+                    repository.addChatMessage("MUNNA", spoken)
+                    completeLocalCommand(
+                        rawText = rawText,
+                        normalizedText = parsed.normalizedText,
+                        category = "📞 वॉइस कॉल",
+                        spokenResponse = spoken,
+                        detailText = spoken,
+                        statusBadge = callResult.statusSummary,
+                        isSuccess = callResult.isSuccess
+                    )
+                }
+
+                "OPEN_PDF" -> {
+                    _showPdfReaderSheet.value = true
+                    _requestOpenPdfPicker.value = true
+                    val spoken = aiSpokenReply.ifBlank {
+                        "ठीक है भाई, अपनी PDF फ़ाइल चुनिए, मैं पढ़कर आसान भाषा में समझा दूँगा।"
+                    }
+                    repository.addChatMessage("USER", rawText)
+                    repository.addChatMessage("MUNNA", spoken)
+                    completeLocalCommand(
+                        rawText = rawText,
+                        normalizedText = parsed.normalizedText,
+                        category = "📄 PDF रीडर",
+                        spokenResponse = spoken,
+                        detailText = spoken,
+                        statusBadge = "📄 PDF चुनें",
+                        isSuccess = true
+                    )
+                }
+
+                else -> {
+                    val reply = aiSpokenReply.ifBlank {
+                        throw IllegalStateException("AI से खाली उत्तर प्राप्त हुआ।")
+                    }
+                    repository.addChatMessage("USER", rawText)
+                    repository.addChatMessage("MUNNA", reply)
+                    completeLocalCommand(
+                        rawText = rawText,
+                        normalizedText = parsed.normalizedText,
+                        category = "${currentSettings.agentMode.badgeEmoji} ${currentSettings.agentMode.titleHindi}",
+                        spokenResponse = reply,
+                        detailText = reply,
+                        statusBadge = "मुन्ना वॉइस एजेंट",
+                        isSuccess = true
+                    )
+                }
             }
         } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "AI command response timed out", e)
-            val errMsg = "माफ़ करना भाई, जवाब लाने में 60 सेकंड से ज़्यादा समय लग गया। कृपया इंटरनेट जांचकर दोबारा पूछें।"
+            Log.e(TAG, "AI voice agent timed out after fallback attempt", e)
+            val errMsg = "माफ़ करना भाई, नेटवर्क थोड़ा धीमा है और जवाब आने में ज़्यादा समय लग गया। एक बार फिर से बोलिए।"
             completeLocalCommand(
                 rawText = rawText,
                 normalizedText = parsed.normalizedText,
                 category = parsed.categoryLabel,
                 spokenResponse = errMsg,
                 detailText = errMsg,
-                statusBadge = "AI टाइमआउट (Timeout)",
+                statusBadge = "AI टाइमआउट",
                 isSuccess = false
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "AI command generation failed", e)
-            val errMsg = "माफ़ करना भाई, अभी AI सेवा से जुड़ने में समस्या आई (${e.localizedMessage ?: "Network Error"})। ऐप खोलने, कॉल लगाने या समय पूछने जैसे कमांड बिना इंटरनेट के भी काम करेंगे!"
+            Log.e(TAG, "AI voice agent failed", e)
+            val errMsg = "माफ़ करना भाई, अभी AI एजेंट से जुड़ने में दिक्कत आ रही है: ${e.localizedMessage ?: "Network Error"}"
             completeLocalCommand(
                 rawText = rawText,
                 normalizedText = parsed.normalizedText,
                 category = parsed.categoryLabel,
-                spokenResponse = "माफ़ करना भाई, अभी AI सेवा उपलब्ध नहीं हो सकी।",
+                spokenResponse = "माफ़ करना भाई, अभी इंटरनेट या AI सेवा में दिक्कत आ रही है।",
                 detailText = errMsg,
-                statusBadge = "AI सेवा अनुपलब्ध",
+                statusBadge = "AI सेवा त्रुटि",
                 isSuccess = false
             )
         }
@@ -1061,29 +1325,36 @@ class MunnaViewModel @JvmOverloads constructor(
                 AppLanguage.ENGLISH -> "Please reply in friendly, clear English."
             }
 
-            val accumulated = StringBuilder()
             try {
-                withTimeout(60_000L) {
-                    val fullPrompt = """
-                        $agentContext
-                        
-                        यूज़र का संदेश: $cleanMsg
-                        ($langHint)
-                    """.trimIndent()
-                    geminiModel.generateContentStream(fullPrompt).collect { chunk ->
-                        val chunkText = chunk.text.orEmpty()
-                        accumulated.append(chunkText)
-                        _aiChatState.value = AiChatGenerationState.Streaming(accumulated.toString())
+                val fullPrompt = """
+                    $agentContext
+                    
+                    यूज़र का संदेश: $cleanMsg
+                    ($langHint)
+                """.trimIndent()
+
+                val finalReply = runWithFallback(
+                    primary = primaryGeneralModel,
+                    fallback = fallbackGeneralModel
+                ) { model ->
+                    _aiChatState.value = AiChatGenerationState.Loading
+                    val accumulated = StringBuilder()
+                    model.generateContentStream(fullPrompt).collect { chunk ->
+                        val chunkText = chunk.text
+                        if (!chunkText.isNullOrEmpty()) {
+                            accumulated.append(chunkText)
+                            _aiChatState.value = AiChatGenerationState.Streaming(accumulated.toString())
+                        }
                     }
+                    accumulated.toString().trim()
                 }
 
-                val finalReply = accumulated.toString().trim()
                 if (finalReply.isNotBlank()) {
                     repository.addChatMessage(sender = "MUNNA", messageText = finalReply)
                     _aiChatState.value = AiChatGenerationState.Idle
 
                     if (currentSettings.spokenResponsesEnabled) {
-                        val ttsSnippet = finalReply.replace("*", "").take(280)
+                        val ttsSnippet = finalReply.replace("*", "").take(320)
                         ttsManager.speak(
                             text = ttsSnippet,
                             enabled = true,
@@ -1097,8 +1368,8 @@ class MunnaViewModel @JvmOverloads constructor(
                     _aiChatState.value = AiChatGenerationState.Error(emptyErr)
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Chat streaming timed out", e)
-                val timeoutMsg = "माफ़ करना भाई, जवाब आने में 60 सेकंड से अधिक समय लग गया। कृपया अपना इंटरनेट जांचें और फिर कोशिश करें।"
+                Log.e(TAG, "Chat streaming timed out after fallback attempt", e)
+                val timeoutMsg = "माफ़ करना भाई, जवाब आने में ज़्यादा समय लग गया। कृपया इंटरनेट जांचकर फिर कोशिश करें।"
                 repository.addChatMessage(sender = "MUNNA", messageText = timeoutMsg, isError = true)
                 _aiChatState.value = AiChatGenerationState.Error(timeoutMsg)
             } catch (e: CancellationException) {
@@ -1182,5 +1453,22 @@ class MunnaViewModel @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "MunnaViewModel"
+        private const val PRIMARY_TIMEOUT_MS = 25_000L
+        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private const val MAX_VOICE_HISTORY_ENTRIES = 20
+
+        private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+        private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+        private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+            "unavailable",
+            "overloaded",
+            "high demand",
+            "resource exhausted",
+            "resource_exhausted",
+            "quota",
+            "rate limit",
+            "too many requests",
+            "deadline exceeded"
+        )
     }
 }
