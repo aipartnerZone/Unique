@@ -27,18 +27,20 @@ jobs:
           export ANDROID_HOME="$ANDROID_SDK_ROOT"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+
+          mkdir -p "$ANDROID_SDK_ROOT/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$ANDROID_SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$ANDROID_SDK_ROOT/licenses/android-sdk-preview-license"
+
           SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
           if [ -z "$SDKMANAGER" ] && [ -x "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" ]; then
             SDKMANAGER="$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
           fi
           if [ -n "$SDKMANAGER" ]; then
             echo "Using sdkmanager at: $SDKMANAGER"
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            yes | "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || yes | "$SDKMANAGER" "platform-tools" "platforms;android-36" || true
-          else
-            mkdir -p "$ANDROID_SDK_ROOT/licenses"
-            printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_SDK_ROOT/licenses/android-sdk-license"
-            printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$ANDROID_SDK_ROOT/licenses/android-sdk-preview-license"
+            (yes || true) | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            (yes || true) | "$SDKMANAGER" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || \
+            (yes || true) | "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
           fi
 
       - name: Setup Gradle 9.3.1
@@ -55,52 +57,110 @@ jobs:
               touch .env
             fi
           fi
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore ] || [ ! -s debug.keystore ]; then
+            if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
             fi
           fi
-
-      - name: Ensure google-services.json exists for cloud build
-        run: |
-          if [ ! -f app/google-services.json ]; then
-            cat << 'EOF' > app/google-services.json
-          {
-            "project_info": {
-              "project_number": "786917726849",
-              "project_id": "gen-lang-client-0712741465",
-              "storage_bucket": "gen-lang-client-0712741465.firebasestorage.app"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:786917726849:android:933ce6e0c8f84612facb80",
-                  "android_client_info": {
-                    "package_name": "com.aistudio.munnaai.vkrp"
-                  }
-                },
-                "oauth_client": [],
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyDummyKeyForGitHubActionsBuild00000"
-                  }
-                ],
-                "services": {
-                  "appinvite_service": {
-                    "other_platform_oauth_client": []
-                  }
-                }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
+          if [ ! -f debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            rm -f debug.keystore
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Ensure Firebase config files exist for cloud build
+        run: |
+          python3 - << 'PYEOF'
+          import json
+          from pathlib import Path
+
+          WEB_CLIENT_ID = "786917726849-q6mbiu7469qrr15h1hggofgpm2afm6kp.apps.googleusercontent.com"
+          ANDROID_CLIENT_ID = "786917726849-58fo4fpbitjs02g1gjgvsgul7lmhgubl.apps.googleusercontent.com"
+          PKG = "com.aistudio.munnaai.vkrp"
+          CERT_HASH = "40b50d1be30e7863d24f7cbd7e1d5cc32b841873"
+
+          gs_path = Path("app/google-services.json")
+          if not gs_path.exists():
+              data = {
+                  "project_info": {
+                      "project_number": "786917726849",
+                      "project_id": "gen-lang-client-0712741465",
+                      "storage_bucket": "gen-lang-client-0712741465.firebasestorage.app"
+                  },
+                  "client": [
+                      {
+                          "client_info": {
+                              "mobilesdk_app_id": "1:786917726849:android:933ce6e0c8f84612facb80",
+                              "android_client_info": {
+                                  "package_name": PKG
+                              }
+                          },
+                          "oauth_client": [
+                              {
+                                  "client_id": ANDROID_CLIENT_ID,
+                                  "client_type": 1,
+                                  "android_info": {
+                                      "package_name": PKG,
+                                      "certificate_hash": CERT_HASH
+                                  }
+                              },
+                              {
+                                  "client_id": WEB_CLIENT_ID,
+                                  "client_type": 3
+                              }
+                          ],
+                          "api_key": [
+                              {
+                                  "current_key": "AIzaSyPlaceholderKeyForGitHubActionsOnly00"
+                              }
+                          ],
+                          "services": {
+                              "appinvite_service": {
+                                  "other_platform_oauth_client": [
+                                      {
+                                          "client_id": WEB_CLIENT_ID,
+                                          "client_type": 3
+                                      }
+                                  ]
+                              }
+                          }
+                      }
+                  ],
+                  "configuration_version": "1"
+              }
+              gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+              print("Generated fallback app/google-services.json with OAuth client_type 3.")
+          else:
+              # Ensure an existing google-services.json also provides client_type 3 so default_web_client_id compiles
+              data = json.loads(gs_path.read_text(encoding="utf-8"))
+              clients = data.get("client", [])
+              modified = False
+              for c in clients:
+                  oauth = c.setdefault("oauth_client", [])
+                  if not any(item.get("client_type") == 3 for item in oauth):
+                      oauth.append({"client_id": WEB_CLIENT_ID, "client_type": 3})
+                      modified = True
+              if modified:
+                  gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                  print("Patched missing OAuth client_type 3 in app/google-services.json.")
+              else:
+                  print("Verified app/google-services.json already has OAuth client_type 3.")
+
+          xml_path = Path("app/src/main/res/values/firebase_applet_config.xml")
+          if not xml_path.exists():
+              xml_path.parent.mkdir(parents=True, exist_ok=True)
+              xml_path.write_text(
+                  '<?xml version="1.0" encoding="utf-8" standalone="no"?>\n'
+                  '<resources>\n'
+                  '    <string name="firestore_database_id" translatable="false">ai-studio-android-munnaai-a8c78af6-860a-47f2-b0af-4b3113a96e11</string>\n'
+                  '    <string name="recaptcha_site_key" translatable="false">6LfPuAouAAAAAL7VcbinIYIvk4KhkJitScwZ-B2x</string>\n'
+                  '</resources>\n',
+                  encoding="utf-8"
+              )
+              print("Generated fallback firebase_applet_config.xml.")
+          PYEOF
+
       - name: Build Debug APK with Gradle
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --console=plain
 
       - name: Prepare Munna-AI.apk
         run: cp app/build/outputs/apk/debug/app-debug.apk Munna-AI.apk
